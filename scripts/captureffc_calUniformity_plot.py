@@ -345,7 +345,7 @@ def capture_ffc_images(
                 )
                 if not ret.success:
                     raise RuntimeError(
-                        f"ml_capture_ffc_colorcamera error, msg: {ret.message}")
+                        f"ml_capture_ffc error, msg: {ret.message}")
                 update_status(
                     "INFO", f"capture image for {rx_str}", status_callback)
         update_status("INFO", "capture ffc images finish")

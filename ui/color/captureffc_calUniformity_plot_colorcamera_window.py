@@ -12,16 +12,20 @@ from PyQt5.QtWidgets import (
     QButtonGroup,
     QCheckBox,
     QDialog,
-    QComboBox
+    QComboBox,
+    QPlainTextEdit
 )
-from PyQt5.QtGui import QIntValidator, QDoubleValidator, QIcon
+from PyQt5.QtGui import QIntValidator, QDoubleValidator, QIcon, QColor, QTextCharFormat
 from core.app_config import AppConfig
+from core.config_helper import UiConfigHelper, MsgLevel, BINN_SERIAL, LIGHT_ID_MAP
 from PyQt5.QtCore import pyqtSignal, Qt, QThread
 import mlcolorimeter as mlcm
 from ui.dialog.exposureconfig_window import ExposureConfigWindow
 from scripts.captureffc_calUniformity_plot_colorcamera import cal_synthetic_mean_images2, capture_ffc_images2, cal_uniformity2
 from ui.dialog.rx_config_window import RXConfigWindow
 from ui.dialog.roi_config_window import ROIConfigWindow
+import os
+from datetime import datetime
 
 
 class CaptureFFCThread(QThread):
@@ -35,8 +39,10 @@ class CaptureFFCThread(QThread):
 
     def run(self):
         try:
+            def callback_wrapper(level: MsgLevel, msg: str):
+                self.status_update.emit(msg)
             capture_ffc_images2(
-                status_callback=self.status_update.emit, **self.parameters)  # type: ignore
+                status_callback=callback_wrapper, **self.parameters)  # type: ignore
             self.finished.emit()
 
         except Exception as e:
@@ -54,8 +60,10 @@ class CalSyntheticThread(QThread):
 
     def run(self):
         try:
+            def callback_wrapper(level: MsgLevel, msg: str):
+                self.status_update.emit(msg)
             cal_synthetic_mean_images2(
-                status_callback=self.status_update.emit, **self.parameters)  # type: ignore
+                status_callback=callback_wrapper, **self.parameters)  # type: ignore
             self.finished.emit()
 
         except Exception as e:
@@ -73,8 +81,10 @@ class CalUniformityThread(QThread):
 
     def run(self):
         try:
+            def callback_wrapper(level: MsgLevel, msg: str):
+                self.status_update.emit(msg)
             cal_uniformity2(
-                status_callback=self.status_update.emit, **self.parameters)  # type: ignore
+                status_callback=callback_wrapper, **self.parameters)  # type: ignore
             self.finished.emit()
 
         except Exception as e:
@@ -105,10 +115,37 @@ class CaptureFFCCalUniformityPlotColorCameraWindow(QDialog):
         self.binning_mode = ['AVERAGE', 'SUM']
         self.pixel_format = ['MLMono8', 'MLMono10', 'MLMono12',
                              'MLMono16', 'MLRGB24', 'MLBayer', 'MLBayerGB8', 'MLBayerGB12']
+        self.log_file_path = ""
+        self.cfg_helper = UiConfigHelper(
+            "captureffc_uniformity_colorcamera_params.json")
         self._init_ui()
 
         self.is_running = False
         self.threads = []  # 存储活动线程
+        # =====================默认参数，加载历史参数并回填UI==============================
+        self.default_ui_params = {
+            "binning": "0",
+            "binning_list": "0 1",
+            "nd_text": "4",
+            "xyz_text": "1",
+            "capture_times": "1",
+            "half_size": "3600",
+            "vrange": "1500 3900",
+            "do_ffc": False,
+            "do_uniformity": False,
+            "do_rx": False,
+            "sph_text": "-6 -5 -4 -3 -2 -1 0 1 2 3 4 5 6",
+            "cyl_text": "-4 -3.75 -3.5 -3.25 -3 -2.75 -2.5 -2.25 -2 -1.75 -1.5 -1.25 -1 -0.75 -0.5 -0.25 0",
+            "axis_text": "0 15 30 45 60 75 90 105 120 135 150 165 180",
+            "light_source": "W",
+            "save_path": "",
+            "exposure_map_serial": {},
+            "roi_map": {},
+            "rx_map": {}
+        }
+        self.cur_ui_params = self.cfg_helper.load_params(
+            self.default_ui_params)
+        self.fill_ui_by_params(self.cur_ui_params)
 
     def _init_ui(self):
         grid_layout = QGridLayout()
@@ -320,9 +357,9 @@ class CaptureFFCCalUniformityPlotColorCameraWindow(QDialog):
         self.btn_capture.clicked.connect(self._start_capture_calculate)
         grid_layout.addWidget(self.btn_capture, 31, 0)
 
-        self.status_label = QLabel("状态：等待开始")
-        self.status_label.setWordWrap(True)  # 设置自动换行
-        grid_layout.addWidget(self.status_label, 32, 0)
+        self.log_box = QPlainTextEdit()
+        self.log_box.setReadOnly(True)
+        grid_layout.addWidget(self.log_box, 32, 0)
 
         spacer = QSpacerItem(20, 40, QSizePolicy.Minimum,
                              QSizePolicy.Expanding)
@@ -343,34 +380,116 @@ class CaptureFFCCalUniformityPlotColorCameraWindow(QDialog):
         self.line_edit_exposure_mode.hide()
         self.line_edit_exposure_time.hide()
 
+    # 回填UI
+
+    def fill_ui_by_params(self, p):
+        self.line_edit_binn.setText(p["binning"])
+        self.line_edit_binnlist.setText(p["binning_list"])
+        self.line_edit_ndlist.setText(p["nd_text"])
+        self.line_edit_xyzlist.setText(p["xyz_text"])
+        self.line_edit_capture_times.setText(p["capture_times"])
+        self.line_edit_half_size.setText(p["half_size"])
+        self.line_edit_vrange.setText(p["vrange"])
+        self.cb_captureffc.setChecked(p["do_ffc"])
+        self.cb_calculate_uniformity.setChecked(p["do_uniformity"])
+        self.cb_useRX.setChecked(p["do_rx"])
+        self.line_edit_sphlist.setText(p["sph_text"])
+        self.line_edit_cyllist.setText(p["cyl_text"])
+        self.line_edit_axislist.setText(p["axis_text"])
+        light_val = p["light_source"]
+        btn_id = LIGHT_ID_MAP[light_val]
+        self.rgbw_btngroup.button(btn_id).setChecked(True)
+
+        self.line_edit_path.setText(p["save_path"])
+
+        serial_map = p.get("exposure_map_serial", {})
+        self.exposure_map_obj = self.cfg_helper.build_exposure_map(serial_map)
+
+        roi_serial = p.get("roi_map", {})
+        self.roi_dict = {}
+        for binn, roi_list in roi_serial.items():
+            binning = BINN_SERIAL[binn]
+            self.roi_dict.setdefault(binning, [])
+            for roi_data in roi_list:
+                # 解析每个roi数据
+                roi = mlcm.pyCVRect(
+                    roi_data['x'], roi_data['y'], roi_data['width'], roi_data['height'])
+                self.roi_dict[binning].append(roi)
+
+        rx_serial = p.get("rx_map", {})
+        self.rx_dict = {}
+        for nd_str, rx_list in rx_serial.items():
+            nd_enum = mlcm.str_to_MLFilterEnum(nd_str)
+            self.rx_dict[nd_enum] = rx_list
+
+    # 读取当前UI所有参数，序列化
+    def read_ui_params(self):
+        exp_serial = {}
+        for nd_enum, xyz_dict in self.exposure_map_obj.items():
+            exp_serial[nd_enum.name] = {}
+            for xyz_enum, s in xyz_dict.items():
+                exp_serial[nd_enum.name][xyz_enum.name] = {
+                    "exposure_mode": s.exposure_mode.name,
+                    "exposure_time": s.exposure_time
+                }
+        roi_map = {}
+        for binn, roi_list in self.roi_dict.items():
+            roi_map[mlcm.Binning_to_Int(binn)] = [
+                self.cfg_helper.serialize_pyCVRect(rect) for rect in roi_list]
+
+        rx_map = {}
+        for nd_enum, rx_list in self.rx_dict.items():
+            rx_map[nd_enum.name] = rx_list
+
+        return {
+            "binning": self.line_edit_binn.text().strip(),
+            "binning_list": self.line_edit_binnlist.text().strip(),
+            "nd_text": self.line_edit_ndlist.text().strip(),
+            "xyz_text": self.line_edit_xyzlist.text().strip(),
+            "capture_times": self.line_edit_capture_times.text().strip(),
+            "half_size": self.line_edit_half_size.text().strip(),
+            "vrange": self.line_edit_vrange.text().strip(),
+            "do_ffc": self.cb_captureffc.isChecked(),
+            "do_uniformity": self.cb_calculate_uniformity.isChecked(),
+            "do_rx": self.cb_useRX.isChecked(),
+            "sph_text": self.line_edit_sphlist.text().strip(),
+            "cyl_text": self.line_edit_cyllist.text().strip(),
+            "axis_text": self.line_edit_axislist.text().strip(),
+            "light_source": self.rgbw_btngroup.checkedButton().text(),
+            "save_path": self.line_edit_path.text().strip(),
+            "exposure_map_serial": exp_serial,
+            "roi_map": roi_map,
+            "rx_map": rx_map
+        }
+
     def _rgbw_changed(self, btn_id):
-        obj = {1: "R", 2: "G", 3: "B", 4: "W"}
-        self.light_source = obj[btn_id]
-        self.colorimeter.ml_bino_manage.ml_get_module_by_id(
-            self.module_id).ml_set_light_source(self.light_source)
+        try:
+            self.light_source = LIGHT_ID_MAP[btn_id]
+            self.colorimeter.ml_bino_manage.ml_get_module_by_id(
+                self.module_id).ml_set_light_source(self.light_source)
+        except Exception as e:
+            QMessageBox.critical(self, "MLColorimeter", f"exception: {e}",
+                                 QMessageBox.Yes | QMessageBox.No, QMessageBox.Yes)
 
     def _useRX_config(self):
-        if self.cb_calculate_uniformity.isChecked():
-            self.btn_rx_config.show()
-            self.btn_roi_config.show()
-            self.label_exposure_mode.show()
-            self.label_exposure_time.show()
-            self.line_edit_exposure_mode.show()
-            self.line_edit_exposure_time.show()
-        else:
-            self.btn_rx_config.hide()
-            self.btn_roi_config.hide()
-            self.label_exposure_mode.hide()
-            self.label_exposure_time.hide()
-            self.line_edit_exposure_mode.hide()
-            self.line_edit_exposure_time.hide()
+        show_weights = [
+            self.btn_rx_config,
+            self.btn_roi_config,
+            self.label_exposure_mode,
+            self.label_exposure_time,
+            self.line_edit_exposure_mode,
+            self.line_edit_exposure_time
+        ]
+        checked = self.cb_calculate_uniformity.isChecked()
+        for w in show_weights:
+            w.setVisible(checked)
 
     def _start_capture_calculate(self):
         try:
             nd_enum = [int(nd)
                        for nd in self.line_edit_ndlist.text().strip().split()]
             self.nd_list = [mlcm.MLFilterEnum(nd) for nd in nd_enum]
-            self.binn = int(self.line_edit_binn.text())
+            self.binn = mlcm.Binning(int(self.line_edit_binn.text()))
             self.capture_times = int(self.line_edit_capture_times.text())
             self.uniformity_path = self.line_edit_path.text()
             self.use_RX = self.cb_useRX.isChecked()
@@ -390,9 +509,10 @@ class CaptureFFCCalUniformityPlotColorCameraWindow(QDialog):
             self.half_size = int(self.line_edit_half_size.text())
             self.vrange = [
                 float(vrange) for vrange in self.line_edit_vrange.text().strip().split()]
+            # 新建日志文件
+            self.log_file_path = os.path.join(
+                self.cfg_helper.log_path, f"captureffc_uniformity_colorcamera_log.txt")
 
-            self.status_label.setText(
-                "<span style='color: green;'>状态: 正在进行拍图或计算...</span>")  # 更新状态
             self.btn_capture.setEnabled(False)
             self.is_running = True
 
@@ -428,7 +548,7 @@ class CaptureFFCCalUniformityPlotColorCameraWindow(QDialog):
             self.threads.append(ffc_thread)  # 添加到活动线程列表
             ffc_thread.finished.connect(self.start_calculate_synthetic)
             ffc_thread.error.connect(self._on_capture_error)
-            ffc_thread.status_update.connect(self.update_status)
+            ffc_thread.status_update.connect(self.flush_log)
             ffc_thread.start()
         else:
             self.start_calculate_synthetic()
@@ -445,7 +565,7 @@ class CaptureFFCCalUniformityPlotColorCameraWindow(QDialog):
             self.threads.append(synthetic_thread)
             synthetic_thread.finished.connect(self.start_calculate_uniformity)
             synthetic_thread.error.connect(self._on_capture_error)
-            synthetic_thread.status_update.connect(self.update_status)
+            synthetic_thread.status_update.connect(self.flush_log)
             synthetic_thread.start()
         else:
             self.start_calculate_uniformity()
@@ -492,7 +612,7 @@ class CaptureFFCCalUniformityPlotColorCameraWindow(QDialog):
             self.threads.append(uniformity_thread)
             uniformity_thread.finished.connect(self.on_all_tasks_finished)
             uniformity_thread.error.connect(self._on_capture_error)
-            uniformity_thread.status_update.connect(self.update_status)
+            uniformity_thread.status_update.connect(self.flush_log)
             uniformity_thread.start()
         else:
             self.on_all_tasks_finished()
@@ -501,28 +621,48 @@ class CaptureFFCCalUniformityPlotColorCameraWindow(QDialog):
         QMessageBox.information(self, "MLColorimeter", "完成!", QMessageBox.Ok)
         self.btn_capture.setEnabled(True)
         self.is_running = False  # 标识定标完成
-        self.status_label.setText(
-            "<span style='color: green;'>状态: 所有任务完成！</span>")  # 更新状态
-
-    def update_status(self, message):
-        self.status_label.setText(
-            f"<span style='color: green;'>状态: {message}</span>")
 
     def _on_capture_finished(self):
         QMessageBox.information(self, "MLColorimeter", "完成!", QMessageBox.Ok)
-        self.status_label.setText(
-            "<span style='color: green;'>状态: 完成！</span>")  # 更新状态
         self.btn_capture.setEnabled(True)
         self.is_running = False  # 标识定标完成
 
     def _on_capture_error(self, error_message):
         QMessageBox.critical(self, "MLColorimeter",
                              "发生错误: " + error_message, QMessageBox.Ok)
-        self.status_label.setText(
-            # 更新状态为红色
-            f"<span style='color: red;'>状态: 发生错误: {error_message}</span>")
         self.btn_capture.setEnabled(True)
         self.is_running = False  # 标识定标完成
+
+    def flush_log(self, msg):
+        cursor = self.log_box.textCursor()
+        cursor.movePosition(cursor.End)
+
+        fmt = QTextCharFormat()
+        # 文字固定黑色，只靠前面emoji区分等级
+        fmt.setForeground(QColor("#000000"))
+        if "info" in msg.lower():
+            prefix = "🟢 "
+        elif "error" in msg.lower():
+            prefix = "🔴 "
+        elif "warn" in msg.lower():
+            prefix = "🟡 "
+        else:
+            prefix = "⚪ "
+        full_text = f"{prefix}{datetime.now().strftime('%Y-%m-%d_%H-%M-%S.%f')[:-3]} {msg}\n"
+        cursor.insertText(full_text, fmt)
+        self.log_box.setTextCursor(cursor)
+        # 自动滚动到底部
+        sb = self.log_box.verticalScrollBar()
+        sb.setValue(sb.maximum())
+
+        # 写入本地txt日志
+        if self.log_file_path:
+            try:
+                with open(self.log_file_path, "a", encoding="utf-8") as f:
+                    f.write(full_text)
+            except Exception as log_err:
+                # 日志写入失败不打断主流程
+                print(f"write log file failed: {log_err}")
 
     def closeEvent(self, event):
         if self.is_running:
@@ -530,6 +670,9 @@ class CaptureFFCCalUniformityPlotColorCameraWindow(QDialog):
             event.ignore()
             QMessageBox.warning(self, "警告", "定标进行中，请勿关闭窗口", QMessageBox.Ok)
         else:
+            # ==============关闭窗口保存当前UI参数====================
+            p = self.read_ui_params()
+            self.cfg_helper.save_params(p)
             event.accept()
 
     def _rx_config(self):
@@ -542,7 +685,8 @@ class CaptureFFCCalUniformityPlotColorCameraWindow(QDialog):
             nd_enum = [int(nd)
                        for nd in self.line_edit_ndlist.text().strip().split()]
             nd_list = [mlcm.MLFilterEnum(nd) for nd in nd_enum]
-            self.rx_config_window = RXConfigWindow(nd_list)
+            self.rx_config_window = RXConfigWindow(
+                nd_list, rx_dict=self.rx_dict)
             # 连接信号
             self.rx_config_window.config_saved.connect(self.update_rx_config)
             self.rx_config_window.exec_()
@@ -560,7 +704,8 @@ class CaptureFFCCalUniformityPlotColorCameraWindow(QDialog):
             binn_enum = [
                 int(binn) for binn in self.line_edit_binnlist.text().strip().split()]
             binn_list = [mlcm.Binning(binn) for binn in binn_enum]
-            self.roi_config_window = ROIConfigWindow(binn_list)
+            self.roi_config_window = ROIConfigWindow(
+                binn_list, roi_dict=self.roi_dict)
             # 连接信号
             self.roi_config_window.roi_config_saved.connect(
                 self.update_roi_config)
@@ -584,7 +729,6 @@ class CaptureFFCCalUniformityPlotColorCameraWindow(QDialog):
         try:
             for binn, roi_list in roi_map.items():
                 self.roi_dict[binn] = roi_list
-            pass
         except Exception as e:
             QMessageBox.critical(self, "MLColorimeter", "exception" + e,  # type: ignore
                                  QMessageBox.Yes | QMessageBox.No, QMessageBox.Yes)
@@ -598,39 +742,33 @@ class CaptureFFCCalUniformityPlotColorCameraWindow(QDialog):
             options=QFileDialog.ShowDirsOnly | QFileDialog.DontResolveSymlinks,  # type: ignore
         )
 
-        if folder_path:
-            self.save_path = folder_path
-            self.line_edit_path.setText(folder_path)
-        else:
-            QMessageBox.critical(self, "MLColorimeter", "选择路径错误",
-                                 QMessageBox.Yes | QMessageBox.No, QMessageBox.Yes)
+        if not folder_path:
+            return
+        self.save_path = folder_path
+        self.line_edit_path.setText(folder_path)
 
     def _useRX_state_changed(self):
-        if self.cb_useRX.isChecked():
-            self.label_sphlist.show()
-            self.line_edit_sphlist.show()
-            self.label_cyllist.show()
-            self.line_edit_cyllist.show()
-            self.label_axislist.show()
-            self.line_edit_axislist.show()
-            self.cb_calculate_synthetic.show()
-            self.cb_calculate_synthetic.setChecked(True)
-        else:
-            self.label_sphlist.hide()
-            self.line_edit_sphlist.hide()
-            self.label_cyllist.hide()
-            self.line_edit_cyllist.hide()
-            self.label_axislist.hide()
-            self.line_edit_axislist.hide()
-            self.cb_calculate_synthetic.hide()
-            self.cb_calculate_synthetic.setChecked(False)
+        show_weights = [
+            self.label_sphlist,
+            self.line_edit_sphlist,
+            self.label_cyllist,
+            self.line_edit_cyllist,
+            self.label_axislist,
+            self.line_edit_axislist,
+            self.cb_calculate_synthetic,
+            self.cb_calculate_synthetic
+        ]
+        checked = self.cb_useRX.isChecked()
+        for w in show_weights:
+            w.setVisible(checked)
+        self.cb_calculate_synthetic.setChecked(checked)
 
     def load_exposure_config(self):
         try:
             nd_list = self.line_edit_ndlist.text().strip().split()
             xyz_list = self.line_edit_xyzlist.text().strip().split()
             self.exposure_config_window = ExposureConfigWindow(
-                nd_list, xyz_list)
+                nd_list, xyz_list, self.exposure_map_obj)
             # 连接信号
             self.exposure_config_window.config_saved.connect(
                 self.update_config)
@@ -641,19 +779,8 @@ class CaptureFFCCalUniformityPlotColorCameraWindow(QDialog):
 
     def update_config(self, exposure_map):
         # print("Received exposure map:", exposure_map)
-        self.exposure_map_obj = {}
-        for nd_str, xyz_dict in exposure_map.items():
-            nd_enum = mlcm.str_to_MLFilterEnum(nd_str)
-            self.exposure_map_obj[nd_enum] = {}
-            for xyz_str, setting in xyz_dict.items():
-                xyz_enum = mlcm.str_to_MLFilterEnum(xyz_str)
-                exposure_mode = mlcm.ExposureMode.Fixed if setting[
-                    'exposure_mode'] == 'Fixed' else mlcm.ExposureMode.Auto
-                exposure_time = setting['exposure_time']
-                self.exposure_map_obj[nd_enum][xyz_enum] = mlcm.pyExposureSetting(
-                    exposure_mode=exposure_mode,
-                    exposure_time=exposure_time
-                )
+        self.exposure_map_obj = self.cfg_helper.build_exposure_map(
+            exposure_map)
 
     def get_current_exposure_mode(self):
         # 获取当前选择的项

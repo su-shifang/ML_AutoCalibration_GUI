@@ -10,14 +10,18 @@ from PyQt5.QtWidgets import (
     QGridLayout,
     QSpacerItem,
     QDialog,
-    QFormLayout
+    QFormLayout,
+    QPlainTextEdit
 )
-from PyQt5.QtGui import QIntValidator, QIcon
+from PyQt5.QtGui import QIntValidator, QIcon, QColor, QTextCharFormat
 from core.app_config import AppConfig
+from core.config_helper import UiConfigHelper, MsgLevel
 from PyQt5.QtCore import pyqtSignal, Qt, QThread
 import mlcolorimeter as mlcm
 from scripts.capture_RX_center_colorcamera import capture_RX_center
 from ui.dialog.exposureconfig_window import ExposureConfigWindow
+from datetime import datetime
+import os
 
 
 class CaptureRXCenterColorCameraThread(QThread):
@@ -31,8 +35,11 @@ class CaptureRXCenterColorCameraThread(QThread):
 
     def run(self):
         try:
+            # 包装回调：接受level，msg，拼接成字符串再发给信号
+            def callback_wrapper(level: MsgLevel, msg: str):
+                self.status_update.emit(msg)
             capture_RX_center(
-                status_callback=self.status_update.emit, **self.parameters)  # type: ignore
+                status_callback=callback_wrapper, **self.parameters)  # type: ignore
             self.finished.emit()  # 发送完成信号
         except Exception as e:
             self.error.emit(str(e))  # 发送错误信号
@@ -55,10 +62,28 @@ class CaptureRXCenterColorCameraWindow(QDialog):
         self.exposure_map_obj = {}
         self.pixel_format = ['MLMono8', 'MLMono10', 'MLMono12',
                              'MLMono16', 'MLRGB24', 'MLBayer', 'MLBayerGB8', 'MLBayerGB12']
+        self.log_file_path = ""
+        self.cfg_helper = UiConfigHelper("capture_rx_center_color_params.json")
         self._init_ui()
 
         # 标识当前流程是否正在进行
-        self.is_captureing = False
+        self.is_capturing = False
+        # =====================默认参数，加载历史参数并回填UI==============================
+        self.default_ui_params = {
+            "nd_text": "4",
+            "xyz_text": "1",
+            "cyl_text": "-4 -3.75 -3.5 -3.25 -3 -2.75 -2.5 -2.25 -2 -1.75 -1.5 -1.25 -1 -0.75 -0.5 -0.25 0",
+            "axis_text": "0 15 30 45 60 75 90 105 120 135 150 165",
+            "roi_x": "0",
+            "roi_y": "0",
+            "roi_w": "300",
+            "roi_h": "300",
+            "save_path": "",
+            "exposure_map_serial": {}
+        }
+        self.cur_ui_params = self.cfg_helper.load_params(
+            self.default_ui_params)
+        self.fill_ui_by_params(self.cur_ui_params)
 
     def _init_ui(self):
         grid_layout = QGridLayout()
@@ -171,15 +196,54 @@ class CaptureRXCenterColorCameraWindow(QDialog):
         self.btn_capture.clicked.connect(self.start_capture)
         grid_layout.addWidget(self.btn_capture, 12, 0)
 
-        self.status_label = QLabel("状态：等待开始")
-        self.status_label.setWordWrap(True)  # 设置自动换行
-        grid_layout.addWidget(self.status_label, 13, 0)
+        self.log_box = QPlainTextEdit()
+        self.log_box.setReadOnly(True)
+        grid_layout.addWidget(self.log_box, 13, 0)
 
         spacer = QSpacerItem(20, 40, QSizePolicy.Minimum,
                              QSizePolicy.Expanding)
         grid_layout.addItem(spacer)
 
         self.setLayout(grid_layout)
+
+    # 回填UI
+
+    def fill_ui_by_params(self, p):
+        self.line_edit_ndlist.setText(p["nd_text"])
+        self.line_edit_xyzlist.setText(p["xyz_text"])
+        self.line_edit_cyllist.setText(p["cyl_text"])
+        self.line_edit_axislist.setText(p["axis_text"])
+        self.line_edit_x_input.setText(p["roi_x"])
+        self.line_edit_y_input.setText(p["roi_y"])
+        self.line_edit_width_input.setText(p["roi_w"])
+        self.line_edit_height_input.setText(p["roi_h"])
+        self.line_edit_path.setText(p["save_path"])
+
+        serial_map = p.get("exposure_map_serial", {})
+        self.exposure_map_obj = self.cfg_helper.build_exposure_map(serial_map)
+
+    # 读取当前UI所有参数，序列化
+    def read_ui_params(self):
+        exp_serial = {}
+        for nd_enum, xyz_dict in self.exposure_map_obj.items():
+            exp_serial[nd_enum.name] = {}
+            for xyz_enum, s in xyz_dict.items():
+                exp_serial[nd_enum.name][xyz_enum.name] = {
+                    "exposure_mode": s.exposure_mode.name,
+                    "exposure_time": s.exposure_time
+                }
+        return {
+            "nd_text": self.line_edit_ndlist.text().strip(),
+            "xyz_text": self.line_edit_xyzlist.text().strip(),
+            "cyl_text": self.line_edit_cyllist.text().strip(),
+            "axis_text": self.line_edit_axislist.text().strip(),
+            "roi_x": self.line_edit_x_input.text().strip(),
+            "roi_y": self.line_edit_y_input.text().strip(),
+            "roi_w": self.line_edit_width_input.text().strip(),
+            "roi_h": self.line_edit_height_input.text().strip(),
+            "save_path": self.line_edit_path.text().strip(),
+            "exposure_map_serial": exp_serial
+        }
 
     def _open_folder_dialog(self):
         # 打开文件夹选择对话框
@@ -190,11 +254,9 @@ class CaptureRXCenterColorCameraWindow(QDialog):
             options=QFileDialog.ShowDirsOnly | QFileDialog.DontResolveSymlinks,  # type: ignore
         )
 
-        if folder_path:
-            self.line_edit_path.setText(folder_path)
-        else:
-            QMessageBox.critical(self, "MLColorimeter", "选择路径错误",
-                                 QMessageBox.Yes | QMessageBox.No, QMessageBox.Yes)
+        if not folder_path:
+            return
+        self.line_edit_path.setText(folder_path)
 
     def start_capture(self):
         try:
@@ -222,10 +284,11 @@ class CaptureRXCenterColorCameraWindow(QDialog):
                 QMessageBox.critical(self, "MLColorimeter", "保存路径未设置",
                                      QMessageBox.Yes | QMessageBox.No, QMessageBox.Yes)
                 return
-            self.status_label.setText(
-                "<span style='color: green;'>状态: 正在拍图...</span>")  # 更新状态
+            # 新建日志文件
+            self.log_file_path = os.path.join(
+                self.cfg_helper.log_path, f"capture_rx_center_color_log.txt")
             self.btn_capture.setEnabled(False)
-            self.is_captureing = True
+            self.is_capturing = True
             parameters = {
                 'colorimeter': self.colorimeter,
                 'save_path': self.save_path,
@@ -243,40 +306,65 @@ class CaptureRXCenterColorCameraWindow(QDialog):
             self.captureRXcenter_thread.error.connect(
                 self.on_captureRxcenter_error)
             self.captureRXcenter_thread.status_update.connect(
-                self.update_status)
+                self.flush_log)
             self.captureRXcenter_thread.start()
         except Exception as e:
-            QMessageBox.critical(self, "MLColorimeter", "exception" + e,  # type: ignore
+            QMessageBox.critical(self, "MLColorimeter", f"exception: {e}",  # type: ignore
                                  QMessageBox.Yes | QMessageBox.No, QMessageBox.Yes)
             self.btn_capture.setEnabled(True)
-            self.is_captureing = False
-
-    def update_status(self, message):
-        self.status_label.setText(
-            f"<span style='color: green;'>状态: {message}</span>")
+            self.is_capturing = False
 
     def on_captureRxcenter_finished(self):
         QMessageBox.information(self, "MLColorimeter", "拍图完成!", QMessageBox.Ok)
-        self.status_label.setText(
-            "<span style='color: green;'>状态: 拍图完成！</span>")  # 更新状态
         self.btn_capture.setEnabled(True)
-        self.is_captureing = False  # 标识定标完成
+        self.is_capturing = False  # 标识定标完成
 
     def on_captureRxcenter_error(self, error_message):
         QMessageBox.critical(self, "MLColorimeter",
                              "发生错误: " + error_message, QMessageBox.Ok)
-        self.status_label.setText(
-            # 更新状态为红色
-            f"<span style='color: red;'>状态: 发生错误: {error_message}</span>")
         self.btn_capture.setEnabled(True)
-        self.is_captureing = False  # 标识定标完成
+        self.is_capturing = False  # 标识定标完成
+
+    def flush_log(self, msg):
+        cursor = self.log_box.textCursor()
+        cursor.movePosition(cursor.End)
+
+        fmt = QTextCharFormat()
+        # 文字固定黑色，只靠前面emoji区分等级
+        fmt.setForeground(QColor("#000000"))
+        if "info" in msg.lower():
+            prefix = "🟢 "
+        elif "error" in msg.lower():
+            prefix = "🔴 "
+        elif "warn" in msg.lower():
+            prefix = "🟡 "
+        else:
+            prefix = "⚪ "
+        full_text = f"{prefix}{datetime.now().strftime('%Y-%m-%d_%H-%M-%S.%f')[:-3]} {msg}\n"
+        cursor.insertText(full_text, fmt)
+        self.log_box.setTextCursor(cursor)
+        # 自动滚动到底部
+        sb = self.log_box.verticalScrollBar()
+        sb.setValue(sb.maximum())
+
+        # 写入本地txt日志
+        if self.log_file_path:
+            try:
+                with open(self.log_file_path, "a", encoding="utf-8") as f:
+                    f.write(full_text)
+            except Exception as log_err:
+                # 日志写入失败不打断主流程
+                print(f"write log file failed: {log_err}")
 
     def closeEvent(self, event):
-        if self.is_captureing:
+        if self.is_capturing:
             # 如果正在进行定标，拦截关闭事件
             event.ignore()
             QMessageBox.warning(self, "警告", "程序运行中，请勿关闭窗口", QMessageBox.Ok)
         else:
+            # ==============关闭窗口保存当前UI参数====================
+            p = self.read_ui_params()
+            self.cfg_helper.save_params(p)
             event.accept()
 
     def load_exposure_config(self):
@@ -284,27 +372,16 @@ class CaptureRXCenterColorCameraWindow(QDialog):
             nd_list = self.line_edit_ndlist.text().strip().split()
             xyz_list = self.line_edit_xyzlist.text().strip().split()
             self.exposure_config_window = ExposureConfigWindow(
-                nd_list, xyz_list)
+                nd_list, xyz_list, exposure_map=self.exposure_map_obj)
             # 连接信号
             self.exposure_config_window.config_saved.connect(
                 self.update_config)
             self.exposure_config_window.exec_()
         except Exception as e:
-            QMessageBox.critical(self, "MLColorimeter", "exception" + e,  # type: ignore
+            QMessageBox.critical(self, "MLColorimeter", f"exception: {e}",  # type: ignore
                                  QMessageBox.Yes | QMessageBox.No, QMessageBox.Yes)
 
     def update_config(self, exposure_map):
         # print("Received exposure map:", exposure_map)
-        self.exposure_map_obj = {}
-        for nd_str, xyz_dict in exposure_map.items():
-            nd_enum = mlcm.str_to_MLFilterEnum(nd_str)
-            self.exposure_map_obj[nd_enum] = {}
-            for xyz_str, setting in xyz_dict.items():
-                xyz_enum = mlcm.str_to_MLFilterEnum(xyz_str)
-                exposure_mode = mlcm.ExposureMode.Fixed if setting[
-                    'exposure_mode'] == 'Fixed' else mlcm.ExposureMode.Auto
-                exposure_time = setting['exposure_time']
-                self.exposure_map_obj[nd_enum][xyz_enum] = mlcm.pyExposureSetting(
-                    exposure_mode=exposure_mode,
-                    exposure_time=exposure_time
-                )
+        self.exposure_map_obj = self.cfg_helper.build_exposure_map(
+            exposure_map)

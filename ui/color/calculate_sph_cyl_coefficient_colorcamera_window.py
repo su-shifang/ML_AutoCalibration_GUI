@@ -355,29 +355,9 @@ class CalculateSphCylCoefficientColorCameraWindow(QDialog):
             options=QFileDialog.ShowDirsOnly | QFileDialog.DontResolveSymlinks,  # type: ignore
         )
 
-        if folder_path:
-            self.line_edit_path.setText(folder_path)
-        else:
-            QMessageBox.critical(self, "MLColorimeter", "选择路径错误",
-                                 QMessageBox.Yes | QMessageBox.No, QMessageBox.Yes)
-
-    def get_current_pixel_format(self):
-        # 获取当前选择的项
-        selected_format = self.line_edit_pixel_format.currentText()
-        # 创建字符串到枚举值的映射
-        format_mapping = {
-            'MLMono8': mlcm.MLPixelFormat.MLMono8,
-            'MLMono10': mlcm.MLPixelFormat.MLMono10,
-            'MLMono12': mlcm.MLPixelFormat.MLMono12,
-            'MLMono16': mlcm.MLPixelFormat.MLMono16,
-            'MLRGB24': mlcm.MLPixelFormat.MLRGB24,
-            'MLBayer': mlcm.MLPixelFormat.MLBayer,
-            'MLBayerGB8': mlcm.MLPixelFormat.MLBayerGB8,
-            'MLBayerGB12': mlcm.MLPixelFormat.MLBayerGB12,
-        }
-        # 获取对应的枚举值
-        pixel_format_enum = format_mapping.get(selected_format)
-        return pixel_format_enum
+        if not folder_path:
+            return
+        self.line_edit_path.setText(folder_path)
 
     def get_current_filter(self, selected_format):
         format_mapping = {
