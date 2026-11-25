@@ -3,8 +3,24 @@ import os
 import json
 from typing import Dict, Literal, Optional
 from datetime import datetime
+import mlcolorimeter as mlcm
 
 MsgLevel = Literal["INFO", "WARN", "ERROR"]
+
+BINN_SERIAL = {
+    "1": mlcm.Binning.ONE_BY_ONE,
+    "2": mlcm.Binning.TWO_BY_TWO,
+    "4": mlcm.Binning.FOUR_BY_FOUR,
+    "8": mlcm.Binning.EIGHT_BY_EIGHT,
+    "16": mlcm.Binning.SIXTEEN_BY_SIXTEEN
+}
+
+LIGHT_ID_MAP = {
+    "R": 1,
+    "G": 2,
+    "B": 3,
+    "W": 4
+}
 
 
 def get_exe_dir() -> str:
@@ -51,3 +67,27 @@ class UiConfigHelper:
         except Exception as e:
             print(f"加载参数异常，使用默认: {e}")
             return default_dict.copy()
+
+    def build_exposure_map(self, raw_map):
+        """序列化dict -> {MLFilterEnum: {MLFilterEnum: pyExposureSetting}}"""
+        exp_map = {}
+        for nd_name, xyz_dict in raw_map.items():
+            nd_enum = mlcm.str_to_MLFilterEnum(nd_name)
+            exp_map[nd_enum] = {}
+            for xyz_name, setting_data in xyz_dict.items():
+                xyz_enum = mlcm.str_to_MLFilterEnum(xyz_name)
+                emode = mlcm.ExposureMode.Fixed if setting_data[
+                    "exposure_mode"] == "Fixed" else mlcm.ExposureMode.Auto
+                exp_map[nd_enum][xyz_enum] = mlcm.pyExposureSetting(
+                    exposure_mode=emode,
+                    exposure_time=setting_data["exposure_time"]
+                )
+        return exp_map
+
+    def serialize_pyCVRect(self, rect: mlcm.pyCVRect):
+        return {
+            'x': rect.x,
+            'y': rect.y,
+            'width': rect.width,
+            'height': rect.height
+        }
