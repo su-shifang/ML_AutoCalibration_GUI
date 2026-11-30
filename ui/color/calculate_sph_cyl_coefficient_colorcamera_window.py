@@ -16,7 +16,7 @@ from PyQt5.QtWidgets import (
 )
 from PyQt5.QtGui import QIntValidator, QDoubleValidator, QIcon, QColor, QTextCharFormat
 from core.app_config import AppConfig
-from core.config_helper import UiConfigHelper, MsgLevel
+from core.config_helper import *
 from PyQt5.QtCore import pyqtSignal, Qt, QThread
 import mlcolorimeter as mlcm
 from scripts.calculate_sph_cyl_coefficient_colorcamera import calculate_sph_cyl_coefficinet
@@ -61,11 +61,10 @@ class CalculateSphCylCoefficientColorCameraWindow(QDialog):
         self.default_path = ""
         self.file_name = "sph_cyl_coefficient.xlsx"
         self.exposure_map_obj = {}
-        self.nd_list = ['ND0', 'ND1', 'ND2', 'ND3', 'ND4', 'ND5']
-        self.binning_selector = ['Logic', 'Sensor']
-        self.binning_mode = ['AVERAGE', 'SUM']
-        self.pixel_format = ['MLMono8', 'MLMono10', 'MLMono12',
-                             'MLMono16', 'MLRGB24', 'MLBayer', 'MLBayerGB8', 'MLBayerGB12']
+        self.nd_list = ND_LIST
+        self.binning_selector = BINNING_SELECTOR
+        self.binning_mode = BINNING_MODE
+        self.pixel_format = PIXEL_FORMAT
         self.log_file_path = ""
         self.cfg_helper = UiConfigHelper(
             "sph_cyl_coefficient_colorcamera_params.json")

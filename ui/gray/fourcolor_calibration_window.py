@@ -17,7 +17,7 @@ from PyQt5.QtWidgets import (
 )
 from PyQt5.QtGui import QIntValidator, QDoubleValidator, QIcon, QColor, QTextCharFormat
 from core.app_config import AppConfig
-from core.config_helper import UiConfigHelper, MsgLevel
+from core.config_helper import *
 from PyQt5.QtCore import pyqtSignal, Qt, QThread
 import mlcolorimeter as mlcm
 from scripts.fourcolor_calibration import fourcolor_calibration_capture, fourcolor_calibration_calculate
@@ -83,11 +83,10 @@ class FourColorCalabrationWindow(QDialog):
         self.doubleValidator = QDoubleValidator()
         self.dialog_title = "选择文件夹"
         self.default_path = ""
-        self.exposure_mode = ['Auto', 'Fixed']
-        self.binning_selector = ['Logic', 'Sensor']
-        self.binning_mode = ['AVERAGE', 'SUM']
-        self.pixel_format = ['MLMono8', 'MLMono10', 'MLMono12',
-                             'MLMono16', 'MLRGB24', 'MLBayer', 'MLBayerGB8', 'MLBayerGB12']
+        self.exposure_mode = EXPOSURE_MODE
+        self.binning_selector = BINNING_SELECTOR
+        self.binning_mode = BINNING_MODE
+        self.pixel_format = PIXEL_FORMAT
         self.exposure_map_obj = {}
         self.log_file_path = ""
         self.cfg_helper = UiConfigHelper("fourcolor_calibration_params.json")
@@ -327,18 +326,7 @@ class FourColorCalabrationWindow(QDialog):
         self.line_edit_path.setText(params["save_path"])
         self.line_edit_NMatrix_path.setText(params["nmatrix_path"])
         serial_map = params.get("exposure_map_serial", {})
-        self.exposure_map_obj = {}
-        for nd_name, xyz_dict in serial_map.items():
-            nd_enum = mlcm.str_to_MLFilterEnum(nd_name)
-            self.exposure_map_obj[nd_enum] = {}
-            for xyz_name, setting_data in xyz_dict.items():
-                xyz_enum = mlcm.str_to_MLFilterEnum(xyz_name)
-                emode = mlcm.ExposureMode.Fixed if setting_data[
-                    "exposure_mode"] == "Fixed" else mlcm.ExposureMode.Auto
-                self.exposure_map_obj[nd_enum][xyz_enum] = mlcm.pyExposureSetting(
-                    exposure_mode=emode,
-                    exposure_time=setting_data["exposure_time"]
-                )
+        self.exposure_map_obj = self.cfg_helper.build_exposure_map(serial_map)
 
     def read_ui_params(self) -> dict:
         exp_serial = {}
@@ -556,11 +544,9 @@ class FourColorCalabrationWindow(QDialog):
             options=QFileDialog.ShowDirsOnly | QFileDialog.DontResolveSymlinks,  # type: ignore
         )
 
-        if folder_path:
-            self.line_edit_path.setText(folder_path)
-        else:
-            QMessageBox.critical(self, "MLColorimeter", "选择路径错误",
-                                 QMessageBox.Yes | QMessageBox.No, QMessageBox.Yes)
+        if not folder_path:
+            return
+        self.line_edit_path.setText(folder_path)
 
     def _open_file_dialog(self):
         file_path, _ = QFileDialog.getOpenFileName(
@@ -569,11 +555,9 @@ class FourColorCalabrationWindow(QDialog):
             self.default_path if self.default_path else "",
             "JSON Files (*.json);;All Files (*)"  # 文件过滤器，仅显示json文件
         )
-        if file_path:
-            self.line_edit_NMatrix_path.setText(file_path)
-        else:
-            QMessageBox.critical(self, "MLColorimeter", "选择路径错误",
-                                 QMessageBox.Yes | QMessageBox.No, QMessageBox.Yes)
+        if not file_path:
+            return
+        self.line_edit_NMatrix_path.setText(file_path)
 
     def load_exposure_config(self):
         try:
@@ -591,18 +575,8 @@ class FourColorCalabrationWindow(QDialog):
 
     def update_config(self, exposure_map):
         # print("Received exposure map:", exposure_map)
-        for nd_str, xyz_dict in exposure_map.items():
-            nd_enum = mlcm.str_to_MLFilterEnum(nd_str)
-            self.exposure_map_obj[nd_enum] = {}
-            for xyz_str, setting in xyz_dict.items():
-                xyz_enum = mlcm.str_to_MLFilterEnum(xyz_str)
-                exposure_mode = mlcm.ExposureMode.Fixed if setting[
-                    'exposure_mode'] == 'Fixed' else mlcm.ExposureMode.Auto
-                exposure_time = setting['exposure_time']
-                self.exposure_map_obj[nd_enum][xyz_enum] = mlcm.pyExposureSetting(
-                    exposure_mode=exposure_mode,
-                    exposure_time=exposure_time
-                )
+        self.exposure_map_obj = self.cfg_helper.build_exposure_map(
+            exposure_map)
 
     def get_current_pixel_format(self):
         # 获取当前选择的项

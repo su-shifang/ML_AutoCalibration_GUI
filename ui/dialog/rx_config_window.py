@@ -139,7 +139,7 @@ class RXConfigWindow(QDialog):
                 self.close()
 
     def closeEvent(self, event):
-        if not self.is_config_saved:
+        if not self.is_config_saved and self.rx_dict == {}:
             # 如果配置未保存，弹出提示并阻止关闭窗口
             reply = QMessageBox.question(
                 self, "MLColorimeter", "配置未保存，确定要关闭窗口吗？", QMessageBox.Yes | QMessageBox.No, QMessageBox.No)

@@ -18,7 +18,7 @@ from PyQt5.QtWidgets import (
 )
 from PyQt5.QtGui import QIntValidator, QDoubleValidator, QIcon, QColor, QTextCharFormat
 from core.app_config import AppConfig
-from core.config_helper import UiConfigHelper, MsgLevel, LIGHT_ID_MAP
+from core.config_helper import *
 from PyQt5.QtCore import pyqtSignal, Qt, QThread
 import mlcolorimeter as mlcm
 from scripts.monocalibration_colorcamera import mono_calibration_color
@@ -64,8 +64,8 @@ class MonoCalibrationColorCameraWindow(QDialog):
         self.default_path = ""
         self.select_path = path
         self.file_name = "mono_calibration.xlsx"
-        self.binning_selector = ['Logic', 'Sensor']
-        self.binning_mode = ['AVERAGE', 'SUM']
+        self.binning_selector = BINNING_SELECTOR
+        self.binning_mode = BINNING_MODE
         self.log_file_path = ""
         self.cfg_helper = UiConfigHelper("mono_calibration_color_params.json")
         self._init_ui()

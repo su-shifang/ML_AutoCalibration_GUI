@@ -17,7 +17,7 @@ from PyQt5.QtWidgets import (
 )
 from PyQt5.QtGui import QIntValidator, QIcon, QColor, QTextCharFormat
 from core.app_config import AppConfig
-from core.config_helper import UiConfigHelper, MsgLevel
+from core.config_helper import *
 from PyQt5.QtCore import pyqtSignal, Qt, QThread
 import mlcolorimeter as mlcm
 from scripts.FFC_calculate_binn import FFC_calculate
@@ -62,11 +62,10 @@ class FFCCalculateBinningWindow(QDialog):
         self.default_path = ""
         self.roi_list = []
         self.vrange = {}
-        self.binning_selector = ['Logic', 'Sensor']
-        self.binning = ['ONE_BY_ONE', 'TWO_BY_TWO', 'FOUR_BY_FOUR']
-        self.binning_mode = ['AVERAGE', 'SUM']
-        self.pixel_format = ['MLMono8', 'MLMono10', 'MLMono12',
-                             'MLMono16', 'MLRGB24', 'MLBayer', 'MLBayerGB8', 'MLBayerGB12']
+        self.binning_selector = BINNING_SELECTOR
+        self.binning = BINNING
+        self.binning_mode = BINNING_MODE
+        self.pixel_format = PIXEL_FORMAT
         self.log_file_path = ""
         self.cfg_helper = UiConfigHelper("ffc_calculate_binning_params.json")
         self._init_ui()
@@ -284,14 +283,11 @@ class FFCCalculateBinningWindow(QDialog):
             options=QFileDialog.ShowDirsOnly | QFileDialog.DontResolveSymlinks,  # type: ignore
         )
 
-        if folder_path:
-            self.line_edit_path.setText(folder_path)
-        else:
-            QMessageBox.critical(self, "MLColorimeter", "选择路径错误",
-                                 QMessageBox.Yes | QMessageBox.No, QMessageBox.Yes)
+        if not folder_path:
+            return
+        self.line_edit_path.setText(folder_path)
 
     def add_roi(self):
-
         try:
             x = int(self.line_edit_x_input.text().strip())
             y = int(self.line_edit_y_input.text().strip())
@@ -310,7 +306,6 @@ class FFCCalculateBinningWindow(QDialog):
 
     def delete_roi(self):
         try:
-
             current_item = self.roi_display.currentItem()
             if current_item is None:
                 QMessageBox.warning(self, "警告", "请先选择要删除的ROI", QMessageBox.Ok)

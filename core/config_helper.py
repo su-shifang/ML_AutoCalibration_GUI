@@ -21,6 +21,13 @@ LIGHT_ID_MAP = {
     "B": 3,
     "W": 4
 }
+BINNING_SELECTOR = ['Logic', 'Sensor']
+BINNING_MODE = ['AVERAGE', 'SUM']
+PIXEL_FORMAT = ['MLMono8', 'MLMono10', 'MLMono12', 'MLMono16',
+                'MLRGB24', 'MLBayer', 'MLBayerGB8', 'MLBayerGB12']
+EXPOSURE_MODE = ['Auto', 'Fixed']
+BINNING = ['ONE_BY_ONE', 'TWO_BY_TWO', 'FOUR_BY_FOUR']
+ND_LIST = ['ND0', 'ND1', 'ND2', 'ND3', 'ND4', 'ND5']
 
 
 def get_exe_dir() -> str:

@@ -24,12 +24,12 @@ class ExposureConfigWindow(QDialog):
     # 定义信号，传递字典类型的数据
     config_saved = pyqtSignal(dict)
 
-    def __init__(self, nd_list: List[str], xyz_list: List[str],exposure_map=None, parent=None):
+    def __init__(self, nd_list: List[str], xyz_list: List[str], exposure_map=None, parent=None):
         super().__init__(parent)
         self.setWindowTitle("Exposure Configuration")
         self.setGeometry(250, 250, 400, 300)
         self.setWindowFlags(Qt.Window | Qt.WindowMaximizeButtonHint |
-                            Qt.WindowMinimizeButtonHint | Qt.WindowCloseButtonHint) # type: ignore
+                            Qt.WindowMinimizeButtonHint | Qt.WindowCloseButtonHint)  # type: ignore
         self.setWindowIcon(QIcon(
             "D:/pythonObject/ML_AutoCalibration_GUI/ML_AutoCalibration_GUI/FingerPrintScanMTF.ico"))
 
@@ -96,12 +96,15 @@ class ExposureConfigWindow(QDialog):
                     xyz_str = mlcm.MLFilterEnum_to_str(xyz_enum)
                     if nd_enum in self.exposure_map and xyz_enum in self.exposure_map[nd_enum]:
                         setting = self.exposure_map[nd_enum][xyz_enum]
-                        mode_combobox, time_entry = self.settings[(nd_str, xyz_str)]
-                        mode_combobox.setCurrentText(setting.exposure_mode.name)
+                        mode_combobox, time_entry = self.settings[(
+                            nd_str, xyz_str)]
+                        mode_combobox.setCurrentText(
+                            setting.exposure_mode.name)
                         time_entry.setText(str(setting.exposure_time))
                     else:
                         # 不存在的配置，恢复默认
-                        mode_combobox, time_entry = self.settings[(nd_str, xyz_str)]
+                        mode_combobox, time_entry = self.settings[(
+                            nd_str, xyz_str)]
                         mode_combobox.setCurrentIndex(0)
                         time_entry.setText("100")
         except Exception as e:
@@ -139,7 +142,7 @@ class ExposureConfigWindow(QDialog):
                     e), QMessageBox.Yes | QMessageBox.No, QMessageBox.Yes)
 
     def save_config(self):
-        self.exposure_map={}
+        self.exposure_map = {}
         options = QFileDialog.Options()
         file_name, _ = QFileDialog.getSaveFileName(
             self, "Save Exposure Config", "", "JSON Files (*.json);;All Files (*)", options=options)
@@ -148,7 +151,7 @@ class ExposureConfigWindow(QDialog):
                 for nd in self.nd_list:
                     nd_enum = mlcm.MLFilterEnum(int(nd))
                     nd_str = mlcm.MLFilterEnum_to_str(nd_enum)
-                    self.exposure_map.setdefault(nd_str,{})
+                    self.exposure_map.setdefault(nd_str, {})
                     for xyz in self.xyz_list:
                         xyz_enum = mlcm.MLFilterEnum(int(xyz))
                         xyz_str = mlcm.MLFilterEnum_to_str(xyz_enum)
@@ -178,7 +181,7 @@ class ExposureConfigWindow(QDialog):
                     e), QMessageBox.Yes | QMessageBox.No, QMessageBox.Yes)
 
     def closeEvent(self, event):
-        if not self.is_config_saved:
+        if not self.is_config_saved and self.exposure_map == {}:
             # 如果配置未保存，弹出提示并阻止关闭窗口
             reply = QMessageBox.question(
                 self, "MLColorimeter", "配置未保存，确定要关闭窗口吗？", QMessageBox.Yes | QMessageBox.No, QMessageBox.No)

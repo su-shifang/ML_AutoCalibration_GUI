@@ -15,7 +15,7 @@ from PyQt5.QtWidgets import (
 )
 from PyQt5.QtGui import QIntValidator, QIcon, QColor, QTextCharFormat
 from core.app_config import AppConfig
-from core.config_helper import UiConfigHelper, MsgLevel
+from core.config_helper import UiConfigHelper, MsgLevel, PIXEL_FORMAT
 from PyQt5.QtCore import pyqtSignal, Qt, QThread
 import mlcolorimeter as mlcm
 from scripts.capture_RX_center_colorcamera import capture_RX_center
@@ -60,8 +60,7 @@ class CaptureRXCenterColorCameraWindow(QDialog):
         self.default_path = ""
         self.file_name = "sph_cyl_coefficient.xlsx"
         self.exposure_map_obj = {}
-        self.pixel_format = ['MLMono8', 'MLMono10', 'MLMono12',
-                             'MLMono16', 'MLRGB24', 'MLBayer', 'MLBayerGB8', 'MLBayerGB12']
+        self.pixel_format = PIXEL_FORMAT
         self.log_file_path = ""
         self.cfg_helper = UiConfigHelper("capture_rx_center_color_params.json")
         self._init_ui()

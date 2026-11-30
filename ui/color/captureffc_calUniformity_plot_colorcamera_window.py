@@ -17,7 +17,7 @@ from PyQt5.QtWidgets import (
 )
 from PyQt5.QtGui import QIntValidator, QDoubleValidator, QIcon, QColor, QTextCharFormat
 from core.app_config import AppConfig
-from core.config_helper import UiConfigHelper, MsgLevel, BINN_SERIAL, LIGHT_ID_MAP
+from core.config_helper import *
 from PyQt5.QtCore import pyqtSignal, Qt, QThread
 import mlcolorimeter as mlcm
 from ui.dialog.exposureconfig_window import ExposureConfigWindow
@@ -110,11 +110,10 @@ class CaptureFFCCalUniformityPlotColorCameraWindow(QDialog):
         self.rx_dict = {}
         self.roi_dict = {}
         self.exposure_map_obj = {}
-        self.exposure_mode = ['Auto', 'Fixed']
-        self.binning_selector = ['Logic', 'Sensor']
-        self.binning_mode = ['AVERAGE', 'SUM']
-        self.pixel_format = ['MLMono8', 'MLMono10', 'MLMono12',
-                             'MLMono16', 'MLRGB24', 'MLBayer', 'MLBayerGB8', 'MLBayerGB12']
+        self.exposure_mode = EXPOSURE_MODE
+        self.binning_selector = BINNING_SELECTOR
+        self.binning_mode = BINNING_MODE
+        self.pixel_format = PIXEL_FORMAT
         self.log_file_path = ""
         self.cfg_helper = UiConfigHelper(
             "captureffc_uniformity_colorcamera_params.json")
@@ -755,7 +754,6 @@ class CaptureFFCCalUniformityPlotColorCameraWindow(QDialog):
             self.line_edit_cyllist,
             self.label_axislist,
             self.line_edit_axislist,
-            self.cb_calculate_synthetic,
             self.cb_calculate_synthetic
         ]
         checked = self.cb_useRX.isChecked()

@@ -16,7 +16,7 @@ from PyQt5.QtWidgets import (
 )
 from PyQt5.QtGui import QIntValidator, QDoubleValidator, QIcon, QColor, QTextCharFormat
 from core.app_config import AppConfig
-from core.config_helper import UiConfigHelper, MsgLevel
+from core.config_helper import *
 from PyQt5.QtCore import pyqtSignal, Qt, QThread
 import mlcolorimeter as mlcm
 from scripts.circle_fit_online import circle_fit_online
@@ -81,8 +81,7 @@ class FitOnlineWindow(QDialog):
         self.default_path = ""
         self.roi_list = []
         self.vrange = {}
-        self.pixel_format = ['MLMono8', 'MLMono10', 'MLMono12',
-                             'MLMono16', 'MLRGB24', 'MLBayer', 'MLBayerGB8', 'MLBayerGB12']
+        self.pixel_format = PIXEL_FORMAT
         self.fit_type = ['circle', 'polynomial']
         self.log_file_path = ""
         self.cfg_helper = UiConfigHelper("fit_online_params.json")
@@ -451,12 +450,10 @@ class FitOnlineWindow(QDialog):
             options=QFileDialog.ShowDirsOnly | QFileDialog.DontResolveSymlinks,  # type: ignore
         )
 
-        if folder_path:
-            self.save_path = folder_path
-            self.line_edit_path.setText(folder_path)
-        else:
-            QMessageBox.critical(self, "MLColorimeter", "选择路径错误",
-                                 QMessageBox.Yes | QMessageBox.No, QMessageBox.Yes)
+        if not folder_path:
+            return
+        self.save_path = folder_path
+        self.line_edit_path.setText(folder_path)
 
     def _open_file_dialog(self):
         file_path, _ = QFileDialog.getOpenFileName(
@@ -465,11 +462,9 @@ class FitOnlineWindow(QDialog):
             self.default_path if self.default_path else "",
             "JSON Files (*.json);;All Files (*)"  # 文件过滤器，仅显示json文件
         )
-        if file_path:
-            self.line_edit_fit_path.setText(file_path)
-        else:
-            QMessageBox.critical(self, "MLColorimeter", "选择路径错误",
-                                 QMessageBox.Yes | QMessageBox.No, QMessageBox.Yes)
+        if not file_path:
+            return
+        self.line_edit_fit_path.setText(file_path)
 
     def get_current_pixel_format(self):
         # 获取当前选择的项

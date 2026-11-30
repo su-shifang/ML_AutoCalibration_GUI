@@ -17,7 +17,7 @@ from PyQt5.QtWidgets import (
 )
 from PyQt5.QtGui import QIntValidator, QDoubleValidator, QIcon, QColor, QTextCharFormat
 from core.app_config import AppConfig
-from core.config_helper import UiConfigHelper, MsgLevel
+from core.config_helper import *
 from PyQt5.QtCore import pyqtSignal, Qt, QThread
 import mlcolorimeter as mlcm
 from scripts.captureffc_calUniformity_plot import (
@@ -115,7 +115,7 @@ class CaptureFFC_CalUniformity_Plot_Window(QDialog):
         self.roi_dict = {}
         self.exposure_map_obj = {}
         self.file_name = ""
-        self.exposure_mode = ['Auto', 'Fixed']
+        self.exposure_mode = EXPOSURE_MODE
         self.module_id = 1
         self.log_file_path = ""
         self.cfg_helper = UiConfigHelper("captureffc_uniformity_params.json")
@@ -381,43 +381,18 @@ class CaptureFFC_CalUniformity_Plot_Window(QDialog):
         self.line_edit_axislist.setText(p["axis_text"])
         self.cb_captureffc.setChecked(p["do_ffc"])
         self.cb_calculate_uniformity.setChecked(p["do_uniformity"])
-        light_id_map = {
-            "R": 1,
-            "G": 2,
-            "B": 3,
-            "W": 4
-        }
         light_val = p["light_source"]
-        btn_id = light_id_map[light_val]
+        btn_id = LIGHT_ID_MAP[light_val]
         self.rgbw_btngroup.button(btn_id).setChecked(True)
         self.line_edit_pixelcount.setText(p["plot_count"])
         self.line_edit_vrange.setText(p["plot_coord"])
 
         serial_map = p.get("exposure_map_serial", {})
-        self.exposure_map_obj = {}
-        for nd_name, xyz_dict in serial_map.items():
-            nd_enum = mlcm.str_to_MLFilterEnum(nd_name)
-            self.exposure_map_obj[nd_enum] = {}
-            for xyz_name, setting_data in xyz_dict.items():
-                xyz_enum = mlcm.str_to_MLFilterEnum(xyz_name)
-                emode = mlcm.ExposureMode.Fixed if setting_data[
-                    "exposure_mode"] == "Fixed" else mlcm.ExposureMode.Auto
-                self.exposure_map_obj[nd_enum][xyz_enum] = mlcm.pyExposureSetting(
-                    exposure_mode=emode,
-                    exposure_time=setting_data["exposure_time"]
-                )
-
-        binn_serial = {
-            "1": mlcm.Binning.ONE_BY_ONE,
-            "2": mlcm.Binning.TWO_BY_TWO,
-            "4": mlcm.Binning.FOUR_BY_FOUR,
-            "8": mlcm.Binning.EIGHT_BY_EIGHT,
-            "16": mlcm.Binning.SIXTEEN_BY_SIXTEEN
-        }
+        self.exposure_map_obj = self.cfg_helper.build_exposure_map(serial_map)
         roi_serial = p.get("roi_map", {})
         self.roi_dict = {}
         for binn, roi_list in roi_serial.items():
-            binning = binn_serial[binn]
+            binning = BINN_SERIAL[binn]
             self.roi_dict.setdefault(binning, [])
             for roi_data in roi_list:
                 # 解析每个roi数据
@@ -444,7 +419,7 @@ class CaptureFFC_CalUniformity_Plot_Window(QDialog):
         roi_map = {}
         for binn, roi_list in self.roi_dict.items():
             roi_map[mlcm.Binning_to_Int(binn)] = [
-                self.serialize_pyCVRect(rect) for rect in roi_list]
+                self.cfg_helper.serialize_pyCVRect(rect) for rect in roi_list]
 
         rx_map = {}
         for nd_enum, rx_list in self.rx_dict.items():
@@ -469,14 +444,6 @@ class CaptureFFC_CalUniformity_Plot_Window(QDialog):
             "exposure_map_serial": exp_serial,
             "roi_map": roi_map,
             "rx_map": rx_map
-        }
-
-    def serialize_pyCVRect(self, rect: mlcm.pyCVRect):
-        return {
-            'x': rect.x,
-            'y': rect.y,
-            'width': rect.width,
-            'height': rect.height
         }
 
     def _captureFFC_config(self):
@@ -510,12 +477,10 @@ class CaptureFFC_CalUniformity_Plot_Window(QDialog):
             options=QFileDialog.ShowDirsOnly | QFileDialog.DontResolveSymlinks,  # type: ignore
         )
 
-        if folder_path:
-            self.out_path = folder_path
-            self.line_edit_path.setText(folder_path)
-        else:
-            QMessageBox.critical(self, "MLColorimeter", "选择路径错误",
-                                 QMessageBox.Yes | QMessageBox.No, QMessageBox.Yes)
+        if not folder_path:
+            return
+        self.out_path = folder_path
+        self.line_edit_path.setText(folder_path)
 
     def load_exposure_config(self):
         try:
@@ -536,19 +501,8 @@ class CaptureFFC_CalUniformity_Plot_Window(QDialog):
                                  QMessageBox.Yes | QMessageBox.No, QMessageBox.Yes)
 
     def update_config(self, exposure_map):
-        self.exposure_map_obj = {}
-        for nd_str, xyz_dict in exposure_map.items():
-            nd_enum = mlcm.str_to_MLFilterEnum(nd_str)
-            self.exposure_map_obj[nd_enum] = {}
-            for xyz_str, setting in xyz_dict.items():
-                xyz_enum = mlcm.str_to_MLFilterEnum(xyz_str)
-                exposure_mode = mlcm.ExposureMode.Fixed if setting[
-                    'exposure_mode'] == 'Fixed' else mlcm.ExposureMode.Auto
-                exposure_time = setting['exposure_time']
-                self.exposure_map_obj[nd_enum][xyz_enum] = mlcm.pyExposureSetting(
-                    exposure_mode=exposure_mode,
-                    exposure_time=exposure_time
-                )
+        self.exposure_map_obj = self.cfg_helper.build_exposure_map(
+            exposure_map)
 
     def _rx_config(self):
         try:
@@ -610,33 +564,27 @@ class CaptureFFC_CalUniformity_Plot_Window(QDialog):
                                  QMessageBox.Yes | QMessageBox.No, QMessageBox.Yes)
 
     def _useRX_state_changed(self):
-        if self.cb_useRX.isChecked():
-            self.label_sphlist.show()
-            self.line_edit_sphlist.show()
-            self.label_cyllist.show()
-            self.line_edit_cyllist.show()
-            self.label_axislist.show()
-            self.line_edit_axislist.show()
-            self.cb_calculate_synthetic.show()
-            self.cb_calculate_synthetic.setChecked(True)
-            if self.cb_calculate_uniformity.isChecked():
-                self.btn_rx_config.show()
+        show_weights = [
+            self.label_sphlist,
+            self.line_edit_sphlist,
+            self.label_cyllist,
+            self.line_edit_cyllist,
+            self.label_axislist,
+            self.line_edit_axislist,
+            self.cb_calculate_synthetic
+        ]
+        checked = self.cb_useRX.isChecked()
+        for widget in show_weights:
+            widget.setVisible(checked)
+        self.cb_calculate_synthetic.setChecked(checked)
+        if self.cb_calculate_uniformity.isChecked():
+            self.btn_rx_config.show()
         else:
-            self.label_sphlist.hide()
-            self.line_edit_sphlist.hide()
-            self.label_cyllist.hide()
-            self.line_edit_cyllist.hide()
-            self.label_axislist.hide()
-            self.line_edit_axislist.hide()
-            self.cb_calculate_synthetic.hide()
-            self.cb_calculate_synthetic.setChecked(False)
-            if self.cb_calculate_uniformity.isChecked():
-                self.btn_rx_config.hide()
+            self.btn_rx_config.hide()
 
     def _rgbw_changed(self, btn_id):
         try:
-            obj = {1: "R", 2: "G", 3: "B", 4: "W"}
-            self.light_source = obj[btn_id]
+            self.light_source = LIGHT_ID_MAP[btn_id]
             self.colorimeter.ml_bino_manage.ml_get_module_by_id(
                 self.module_id).ml_set_light_source(self.light_source)
         except Exception as e:

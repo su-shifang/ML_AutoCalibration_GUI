@@ -18,7 +18,7 @@ from PyQt5.QtWidgets import (
 )
 from PyQt5.QtGui import QIntValidator, QDoubleValidator, QColor, QTextCharFormat
 from core.app_config import AppConfig
-from core.config_helper import UiConfigHelper, MsgLevel
+from core.config_helper import *
 from PyQt5.QtCore import pyqtSignal, Qt, QThread
 import mlcolorimeter as mlcm
 from scripts.field_curve import field_curve
@@ -64,11 +64,10 @@ class FiledCurveWindow(QDialog):
         self.default_path = ""
         self.file_name = "field_curve.xlsx"
         self.roi_list = []
-        self.exposure_mode = ['Auto', 'Fixed']
-        self.binning_selector = ['Logic', 'Sensor']
-        self.binning_mode = ['AVERAGE', 'SUM']
-        self.pixel_format = ['MLMono8', 'MLMono10', 'MLMono12',
-                             'MLMono16', 'MLRGB24', 'MLBayer', 'MLBayerGB8', 'MLBayerGB12']
+        self.exposure_mode = EXPOSURE_MODE
+        self.binning_selector = BINNING_SELECTOR
+        self.binning_mode = BINNING_MODE
+        self.pixel_format = PIXEL_FORMAT
         self.log_file_path = ""
         self.cfg_helper = UiConfigHelper("field_curve_params.json")
         self._init_ui()
@@ -508,7 +507,7 @@ class FiledCurveWindow(QDialog):
     def collect_ui_params(self) -> dict:
         roi_serial = []
         for r in self.roi_list:
-            roi_serial.append(self.serialize_pyCVRect(r))
+            roi_serial.append(self.cfg_helper.serialize_pyCVRect(r))
         param_dict = {
             "binn_selector": self.line_edit_binn_selector.currentText(),
             "binn_mode": self.line_edit_binn_mode.currentText(),
@@ -542,18 +541,16 @@ class FiledCurveWindow(QDialog):
         return param_dict
 
     def _use_state_changed(self):
-        if self.line_edit_save_result_image.isChecked():
-            self.label_save_roi.setEnabled(True)
-            self.line_edit_save_roi.setEnabled(True)
-            self.label_image_save_path.setEnabled(True)
-            self.line_edit_image_save_path.setEnabled(True)
-            self.btn_select.setEnabled(True)
-        else:
-            self.label_save_roi.setEnabled(False)
-            self.line_edit_save_roi.setEnabled(False)
-            self.label_image_save_path.setEnabled(False)
-            self.line_edit_image_save_path.setEnabled(False)
-            self.btn_select.setEnabled(False)
+        enbale_weights = [
+            self.label_save_roi,
+            self.line_edit_save_roi,
+            self.label_image_save_path,
+            self.line_edit_image_save_path,
+            self.btn_select
+        ]
+        checked = self.line_edit_save_result_image.isChecked()
+        for widget in enbale_weights:
+            widget.setEnabled(checked)
 
     def validate_input(self):
         text = self.line_edit_binnlist.text()
@@ -571,12 +568,10 @@ class FiledCurveWindow(QDialog):
             options=QFileDialog.ShowDirsOnly | QFileDialog.DontResolveSymlinks,  # type: ignore
         )
 
-        if folder_path:
-            self.save_path = folder_path
-            self.line_edit_path.setText(folder_path)
-        else:
-            QMessageBox.critical(self, "MLColorimeter", "选择路径错误",
-                                 QMessageBox.Yes | QMessageBox.No, QMessageBox.Yes)
+        if not folder_path:
+            return
+        self.save_path = folder_path
+        self.line_edit_path.setText(folder_path)
 
     def _open__image_folder_dialog(self):
         # 打开文件夹选择对话框
@@ -587,14 +582,11 @@ class FiledCurveWindow(QDialog):
             options=QFileDialog.ShowDirsOnly | QFileDialog.DontResolveSymlinks,  # type: ignore
         )
 
-        if folder_path:
-            self.line_edit_image_save_path.setText(folder_path)
-        else:
-            QMessageBox.critical(self, "MLColorimeter", "选择路径错误",
-                                 QMessageBox.Yes | QMessageBox.No, QMessageBox.Yes)
+        if not folder_path:
+            return
+        self.line_edit_image_save_path.setText(folder_path)
 
     def add_roi(self):
-
         try:
             x = int(self.line_edit_x_input.text().strip())
             y = int(self.line_edit_y_input.text().strip())
@@ -615,7 +607,6 @@ class FiledCurveWindow(QDialog):
 
     def delete_roi(self):
         try:
-
             current_item = self.roi_display.currentItem()
             if current_item is None:
                 QMessageBox.warning(self, "警告", "请先选择要删除的ROI", QMessageBox.Ok)
@@ -678,21 +669,14 @@ class FiledCurveWindow(QDialog):
                 # 序列化
                 serialized_dict = []
                 for value in self.roi_list:
-                    serialized_dict.append(self.serialize_pyCVRect(value))
+                    serialized_dict.append(
+                        self.cfg_helper.serialize_pyCVRect(value))
                 with open(file_name, 'w') as f:
                     json.dump(serialized_dict, f, ensure_ascii=False, indent=4)
                 QMessageBox.information(self, "成功", "保存成功！", QMessageBox.Ok)
         except Exception as e:
             QMessageBox.critical(self, "MLColorimeter", "exception" +
                                  str(e), QMessageBox.Yes | QMessageBox.No, QMessageBox.Yes)
-
-    def serialize_pyCVRect(self, rect: mlcm.pyCVRect):
-        return {
-            'x': rect.x,
-            'y': rect.y,
-            'width': rect.width,
-            'height': rect.height
-        }
 
     def start_capture(self):
         try:

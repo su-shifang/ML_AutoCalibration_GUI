@@ -23,7 +23,7 @@ from PyQt5.QtWidgets import (
 )
 from PyQt5.QtGui import QIntValidator, QDoubleValidator, QIcon, QColor, QTextCharFormat
 from core.app_config import AppConfig
-from core.config_helper import UiConfigHelper, MsgLevel
+from core.config_helper import *
 from PyQt5.QtCore import pyqtSignal, Qt, QThread
 import mlcolorimeter as mlcm
 from scripts.mono_calibration import mono_calibration, mono_calibration_do_ffc
@@ -91,10 +91,9 @@ class MonoCalibrationWindow(QDialog):
         self.default_path = ""
         self.select_path = path
         self.file_name = "mono_calibration.xlsx"
-        self.binning_selector = ['Logic', 'Sensor']
-        self.binning_mode = ['AVERAGE', 'SUM']
-        self.pixel_format = ['MLMono8', 'MLMono10', 'MLMono12',
-                             'MLMono16', 'MLRGB24', 'MLBayer', 'MLBayerGB8', 'MLBayerGB12']
+        self.binning_selector = BINNING_SELECTOR
+        self.binning_mode = BINNING_MODE
+        self.pixel_format = PIXEL_FORMAT
         self.temp = False  # ini读取是否成功的标志
         self.lum_folder_rule = ""
         self.rad_folder_rule = ""
@@ -511,14 +510,8 @@ class MonoCalibrationWindow(QDialog):
         self.line_edit_axislist.setText(params["axis_text"])
         self.line_edit_image_size.setText(params["center_xy"])
         self.line_edit_roi_size.setText(params["roi_wh"])
-        light_id_map = {
-            "R": 1,
-            "G": 2,
-            "B": 3,
-            "W": 4
-        }
         light_val = params["light_source"]
-        btn_id = light_id_map[light_val]
+        btn_id = LIGHT_ID_MAP[light_val]
         self.rgbw_btngroup.button(btn_id).setChecked(True)
         self.line_edit_path.setText(params["save_path"])
         self.checkbox_enable_ae.setChecked(params["do_ae"])
@@ -570,18 +563,16 @@ class MonoCalibrationWindow(QDialog):
                 self.line_edit_binn.setText("")
 
     def on_ae_enabled_changed(self):
-        if self.checkbox_enable_ae.isChecked():
-            self.line_edit_exposure_time.setEnabled(True)
-            self.line_edit_max_time.setEnabled(True)
-            self.line_edit_rate.setEnabled(True)
-            self.checkbox_use_roi.setEnabled(True)
-            self.line_edit_pixel_count.setEnabled(True)
-        else:
-            self.line_edit_exposure_time.setEnabled(False)
-            self.line_edit_max_time.setEnabled(False)
-            self.line_edit_rate.setEnabled(False)
-            self.checkbox_use_roi.setEnabled(False)
-            self.line_edit_pixel_count.setEnabled(False)
+        enable_weights = [
+            self.line_edit_exposure_time,
+            self.line_edit_max_time,
+            self.line_edit_rate,
+            self.checkbox_use_roi,
+            self.line_edit_pixel_count
+        ]
+        checked = self.checkbox_enable_ae.isChecked()
+        for w in enable_weights:
+            w.setEnabled(checked)
 
     def _open_folder_dialog(self):
         # 打开文件夹选择对话框
@@ -592,12 +583,10 @@ class MonoCalibrationWindow(QDialog):
             options=QFileDialog.ShowDirsOnly | QFileDialog.DontResolveSymlinks,  # type: ignore
         )
 
-        if folder_path:
-            self.save_path = folder_path
-            self.line_edit_path.setText(folder_path)
-        else:
-            QMessageBox.critical(self, "MLColorimeter", "选择路径错误",
-                                 QMessageBox.Yes | QMessageBox.No, QMessageBox.Yes)
+        if not folder_path:
+            return
+        self.save_path = folder_path
+        self.line_edit_path.setText(folder_path)
 
     def on_xyz_checkbox_changed(self):
         is_checked = self.checkbox_exist_xyz.isChecked()
@@ -619,21 +608,17 @@ class MonoCalibrationWindow(QDialog):
             self.checkbox_is_rx.setEnabled(False)
 
     def do_rx_checkbox_changed(self):
+        show_weights = [
+            self.label_sphlist,
+            self.line_edit_sphlist,
+            self.label_cyllist,
+            self.line_edit_cyllist,
+            self.label_axislist,
+            self.line_edit_axislist
+        ]
         is_checked = self.checkbox_is_rx.isChecked()
-        if is_checked:
-            self.label_sphlist.setVisible(True)
-            self.line_edit_sphlist.setVisible(True)
-            self.label_cyllist.setVisible(True)
-            self.line_edit_cyllist.setVisible(True)
-            self.label_axislist.setVisible(True)
-            self.line_edit_axislist.setVisible(True)
-        else:
-            self.label_sphlist.setVisible(False)
-            self.line_edit_sphlist.setVisible(False)
-            self.label_cyllist.setVisible(False)
-            self.line_edit_cyllist.setVisible(False)
-            self.label_axislist.setVisible(False)
-            self.line_edit_axislist.setVisible(False)
+        for w in show_weights:
+            w.setVisible(is_checked)
 
     def start_mono_calibration(self):
         try:

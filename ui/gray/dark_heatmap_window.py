@@ -16,7 +16,7 @@ from PyQt5.QtWidgets import (
 )
 from PyQt5.QtGui import QIntValidator, QDoubleValidator, QIcon, QTextCharFormat, QColor
 from core.app_config import AppConfig
-from core.config_helper import UiConfigHelper, MsgLevel
+from core.config_helper import *
 from PyQt5.QtCore import pyqtSignal, Qt, QThread
 import mlcolorimeter as mlcm
 from scripts.capture_dark_heatmap import capture_dark_heatmap
@@ -64,11 +64,10 @@ class DarkHeatMapWindow(QDialog):
         self.default_path = ""
         self.save_path = ""
         self.file_name = "dark_heatmap.xlsx"
-        self.exposure_mode = ['Auto', 'Fixed']
-        self.binning_selector = ['Logic', 'Sensor']
-        self.binning_mode = ['AVERAGE', 'SUM']
-        self.pixel_format = ['MLMono8', 'MLMono10', 'MLMono12',
-                             'MLMono16', 'MLRGB24', 'MLBayer', 'MLBayerGB8', 'MLBayerGB12']
+        self.exposure_mode = EXPOSURE_MODE
+        self.binning_selector = BINNING_SELECTOR
+        self.binning_mode = BINNING_MODE
+        self.pixel_format = PIXEL_FORMAT
         self.log_file_path = ""
         self.cfg_helper = UiConfigHelper("dark_heatmap_params.json")
         self._init_ui()
@@ -310,11 +309,9 @@ class DarkHeatMapWindow(QDialog):
             options=QFileDialog.ShowDirsOnly | QFileDialog.DontResolveSymlinks,  # type: ignore
         )
 
-        if folder_path:
-            self.line_edit_path.setText(folder_path)
-        else:
-            QMessageBox.critical(self, "MLColorimeter", "选择路径错误",
-                                 QMessageBox.Yes | QMessageBox.No, QMessageBox.Yes)
+        if not folder_path:
+            return
+        self.line_edit_path.setText(folder_path)
 
     def start_capture(self):
         try:
@@ -336,7 +333,6 @@ class DarkHeatMapWindow(QDialog):
                            for et in self.line_edit_etlist.text().split()]
             self.binnlist = [
                 mlcm.Binning(int(binn)) for binn in self.line_edit_binnlist.text().strip().split()]
-            # self.binnlist = [mlcm.Binning(B) for B in binn_enum]
             self.ndlist = [mlcm.MLFilterEnum(int(nd))
                            for nd in self.line_edit_ndlist.text().split()]
             self.xyzlist = [mlcm.MLFilterEnum(int(xyz))
@@ -414,14 +410,6 @@ class DarkHeatMapWindow(QDialog):
         # 获取对应的枚举值
         pixel_format_enum = format_mapping.get(selected_format)
         return pixel_format_enum
-
-    def get_current_exposure_mode(self):
-        # 获取当前选择的项
-        selected_mode = self.line_edit_exposure_mode.currentText()
-        if selected_mode == 'Auto':
-            return mlcm.ExposureMode.Auto
-        else:
-            return mlcm.ExposureMode.Fixed
 
     def get_current_binning_selector(self):
         # 获取当前选择的项

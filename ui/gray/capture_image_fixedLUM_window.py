@@ -17,7 +17,7 @@ from PyQt5.QtWidgets import (
 )
 from PyQt5.QtGui import QIntValidator, QIcon, QColor, QTextCharFormat
 from core.app_config import AppConfig
-from core.config_helper import UiConfigHelper, MsgLevel
+from core.config_helper import *
 from PyQt5.QtCore import pyqtSignal, Qt, QThread
 import mlcolorimeter as mlcm
 from scripts.capture_image_fixedLUM import capture_image_fixedLUM_afterFFC
@@ -61,11 +61,10 @@ class CaptureImageFixedLUMWindow(QDialog):
         self.dialog_title = "选择文件夹"
         self.default_path = ""
         self.file_name = "capture_image_fixedLUM"
-        self.exposure_mode = ['Auto', 'Fixed']
-        self.binning_selector = ['Logic', 'Sensor']
-        self.binning_mode = ['AVERAGE', 'SUM']
-        self.pixel_format = ['MLMono8', 'MLMono10', 'MLMono12',
-                             'MLMono16', 'MLRGB24', 'MLBayer', 'MLBayerGB8', 'MLBayerGB12']
+        self.exposure_mode = EXPOSURE_MODE
+        self.binning_selector = BINNING_SELECTOR
+        self.binning_mode = BINNING_MODE
+        self.pixel_format = PIXEL_FORMAT
         self.select_path = path
         self.log_file_path = ""
         self.cfg_helper = UiConfigHelper("capture_image_fixedLUM_params.json")
@@ -361,20 +360,17 @@ class CaptureImageFixedLUMWindow(QDialog):
         }
 
     def _useRX_state_changed(self):
-        if self.cb_useRX.isChecked():
-            self.label_sphlist.show()
-            self.line_edit_sphlist.show()
-            self.label_cyllist.show()
-            self.line_edit_cyllist.show()
-            self.label_axislist.show()
-            self.line_edit_axislist.show()
-        else:
-            self.label_sphlist.hide()
-            self.line_edit_sphlist.hide()
-            self.label_cyllist.hide()
-            self.line_edit_cyllist.hide()
-            self.label_axislist.hide()
-            self.line_edit_axislist.hide()
+        show_weights = [
+            self.label_sphlist,
+            self.line_edit_sphlist,
+            self.label_cyllist,
+            self.line_edit_cyllist,
+            self.label_axislist,
+            self.line_edit_axislist
+        ]
+        checked = self.cb_useRX.isChecked()
+        for widget in show_weights:
+            widget.setVisible(checked)
 
     def capture_images(self):
         try:
@@ -523,12 +519,10 @@ class CaptureImageFixedLUMWindow(QDialog):
             options=QFileDialog.ShowDirsOnly | QFileDialog.DontResolveSymlinks,  # type: ignore
         )
 
-        if folder_path:
-            self.save_path = folder_path
-            self.line_edit_path.setText(folder_path)
-        else:
-            QMessageBox.critical(self, "MLColorimeter", "选择路径错误",
-                                 QMessageBox.Yes | QMessageBox.No, QMessageBox.Yes)
+        if not folder_path:
+            return
+        self.save_path = folder_path
+        self.line_edit_path.setText(folder_path)
 
     def get_current_pixel_format(self):
         # 获取当前选择的项
@@ -547,14 +541,6 @@ class CaptureImageFixedLUMWindow(QDialog):
         # 获取对应的枚举值
         pixel_format_enum = format_mapping.get(selected_format)
         return pixel_format_enum
-
-    def get_current_exposure_mode(self):
-        # 获取当前选择的项
-        selected_mode = self.line_edit_exposure_mode.currentText()
-        if selected_mode == 'Auto':
-            return mlcm.ExposureMode.Auto
-        else:
-            return mlcm.ExposureMode.Fixed
 
     def get_current_binning_selector(self):
         # 获取当前选择的项

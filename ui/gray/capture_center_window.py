@@ -269,18 +269,7 @@ class CaptureCenterWindow(QDialog):
         self.line_edit_path.setText(p["save_path"])
 
         serial_map = p.get("exposure_map_serial", {})
-        self.exposure_map_obj = {}
-        for nd_name, xyz_dict in serial_map.items():
-            nd_enum = mlcm.str_to_MLFilterEnum(nd_name)
-            self.exposure_map_obj[nd_enum] = {}
-            for xyz_name, setting_data in xyz_dict.items():
-                xyz_enum = mlcm.str_to_MLFilterEnum(xyz_name)
-                emode = mlcm.ExposureMode.Fixed if setting_data[
-                    "exposure_mode"] == "Fixed" else mlcm.ExposureMode.Auto
-                self.exposure_map_obj[nd_enum][xyz_enum] = mlcm.pyExposureSetting(
-                    exposure_mode=emode,
-                    exposure_time=setting_data["exposure_time"]
-                )
+        self.exposure_map_obj = self.cfg_helper.build_exposure_map(serial_map)
 
     # 读取当前UI所有参数，序列化
     def read_ui_params(self):
@@ -446,12 +435,10 @@ class CaptureCenterWindow(QDialog):
             options=QFileDialog.ShowDirsOnly | QFileDialog.DontResolveSymlinks,  # type: ignore
         )
 
-        if folder_path:
-            self.save_path = folder_path
-            self.line_edit_path.setText(folder_path)
-        else:
-            QMessageBox.critical(self, "MLColorimeter", "选择路径错误",
-                                 QMessageBox.Yes | QMessageBox.No, QMessageBox.Yes)
+        if not folder_path:
+            return
+        self.save_path = folder_path
+        self.line_edit_path.setText(folder_path)
 
     def load_exposure_config(self):
         try:
@@ -468,33 +455,18 @@ class CaptureCenterWindow(QDialog):
                                  QMessageBox.Yes | QMessageBox.No, QMessageBox.Yes)
 
     def update_config(self, exposure_map):
-        # print("Received exposure map:", exposure_map)
-        self.exposure_map_obj = {}
-        for nd_str, xyz_dict in exposure_map.items():
-            nd_enum = mlcm.str_to_MLFilterEnum(nd_str)
-            self.exposure_map_obj[nd_enum] = {}
-            for xyz_str, setting in xyz_dict.items():
-                xyz_enum = mlcm.str_to_MLFilterEnum(xyz_str)
-                exposure_mode = mlcm.ExposureMode.Fixed if setting[
-                    'exposure_mode'] == 'Fixed' else mlcm.ExposureMode.Auto
-                exposure_time = setting['exposure_time']
-                self.exposure_map_obj[nd_enum][xyz_enum] = mlcm.pyExposureSetting(
-                    exposure_mode=exposure_mode,
-                    exposure_time=exposure_time
-                )
+        self.exposure_map_obj = self.cfg_helper.build_exposure_map(
+            exposure_map)
 
     def _useRX_state_changed(self):
-        if self.cb_useRX.isChecked():
-            self.label_sphlist.show()
-            self.line_edit_sphlist.show()
-            self.label_cyllist.show()
-            self.line_edit_cyllist.show()
-            self.label_axislist.show()
-            self.line_edit_axislist.show()
-        else:
-            self.label_sphlist.hide()
-            self.line_edit_sphlist.hide()
-            self.label_cyllist.hide()
-            self.line_edit_cyllist.hide()
-            self.label_axislist.hide()
-            self.line_edit_axislist.hide()
+        show_weights = [
+            self.label_sphlist,
+            self.line_edit_sphlist,
+            self.label_cyllist,
+            self.line_edit_cyllist,
+            self.label_axislist,
+            self.line_edit_axislist
+        ]
+        checked = self.cb_useRX.isChecked()
+        for widget in show_weights:
+            widget.setVisible(checked)
