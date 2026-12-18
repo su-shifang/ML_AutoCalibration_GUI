@@ -1,9 +1,9 @@
 '''
 版本配置文件
 '''
-__version__ = '0.1.2.2'
-__build_data__ = "2026-05-29"
-__release_notes__ = """
+__version__ = '0.2.1.4'
+__build_data__ = "2026-12-17"
+__release_notes__ = r"""
 版本1.1.6更新内容：
 1、对GUI的输入控件添加验证和默认值
 2、单色定标界面添加新功能：灰度计算可选FFC均匀后的图像
@@ -27,4 +27,14 @@ update(0.1.2.2):
 update(0.1.3.3):
 1、field_curve\fourcolor_calibration\dark_heatmap\mono_calibration\sph_cyl_coefficient更新
 2、更新内容：运行日志输出格式更新；界面控件微调；脚本更新，添加main函数，可单独应用。
+update(0.2.0.3):
+1、ui脚本优化，提取公共函数，减少重复代码
+2、ui界面添加参数的写入和保存到json文件，并保存运行日志
+3、软件运行无需手动添加环境变量
+4、均匀性计算脚本将FFC与FourColor的均值计算分开
+5、将config_detection的界面和脚本更新
+6、主界面隐藏导轨子界面
+update(0.2.1.4):
+1、添加工具界面，计算FFC原图中心roi得平均灰度值
+2、计算均匀性中新增分位均匀性计算，并与9点均匀性兼容可选择
 """

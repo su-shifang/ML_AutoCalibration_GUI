@@ -30,62 +30,21 @@ from datetime import datetime
 import os
 
 
-class CaptureFFCThread(QThread):
+class TaskThread(QThread):
     finished = pyqtSignal()  # 线程完成信号
     error = pyqtSignal(str)  # 错误信号
     status_update = pyqtSignal(str)  # 状态更新信号
 
-    def __init__(self, parameters):
+    def __init__(self, func, parameters):
         super().__init__()
+        self.func = func
         self.parameters = parameters
 
     def run(self):
         try:
             def callback_wrapper(level: MsgLevel, msg: str):
                 self.status_update.emit(msg)
-            capture_ffc_images(
-                status_callback=callback_wrapper, **self.parameters)  # type: ignore
-            self.finished.emit()
-
-        except Exception as e:
-            self.error.emit(str(e))
-
-
-class CalSyntheticThread(QThread):
-    finished = pyqtSignal()  # 线程完成信号
-    error = pyqtSignal(str)  # 错误信号
-    status_update = pyqtSignal(str)  # 状态更新信号
-
-    def __init__(self, parameters):
-        super().__init__()
-        self.parameters = parameters
-
-    def run(self):
-        try:
-            def callback_wrapper(level: MsgLevel, msg: str):
-                self.status_update.emit(msg)
-            cal_synthetic_mean_images(
-                status_callback=callback_wrapper, **self.parameters)  # type: ignore
-            self.finished.emit()
-
-        except Exception as e:
-            self.error.emit(str(e))
-
-
-class CalUniformityThread(QThread):
-    finished = pyqtSignal()  # 线程完成信号
-    error = pyqtSignal(str)  # 错误信号
-    status_update = pyqtSignal(str)  # 状态更新信号
-
-    def __init__(self, parameters):
-        super().__init__()
-        self.parameters = parameters
-
-    def run(self):
-        try:
-            def callback_wrapper(level: MsgLevel, msg: str):
-                self.status_update.emit(msg)
-            cal_uniformity(
+            self.func(
                 status_callback=callback_wrapper, **self.parameters)  # type: ignore
             self.finished.emit()
 
@@ -119,6 +78,7 @@ class CaptureFFC_CalUniformity_Plot_Window(QDialog):
         self.module_id = 1
         self.log_file_path = ""
         self.cfg_helper = UiConfigHelper("captureffc_uniformity_params.json")
+        self._last_uniformity_any_checked = False
         self._init_ui()
         self.is_running = False
         self.threads = []  # 存储活动线程
@@ -135,7 +95,13 @@ class CaptureFFC_CalUniformity_Plot_Window(QDialog):
             "cyl_text": "-4 -3.75 -3.5 -3.25 -3 -2.75 -2.5 -2.25 -2 -1.75 -1.5 -1.25 -1 -0.75 -0.5 -0.25 0",
             "axis_text": "0 15 30 45 60 75 90 105 120 135 150 165 180",
             "do_ffc": False,
-            "do_uniformity": False,
+            "do_ffc_uniformity": False,
+            "do_ffc_p_uniformity": False,
+            "do_fourcolor_uniformity": False,
+            "use_roi": False,
+            "roi_cx": "6688",
+            "roi_cy": "4764",
+            "roi_radius": "1000",
             "light_source": "W",
             "plot_count": "7200",
             "plot_coord": "1500 3900",
@@ -271,11 +237,43 @@ class CaptureFFC_CalUniformity_Plot_Window(QDialog):
         self.cb_calculate_synthetic.setChecked(False)
         h_layout.addWidget(self.cb_calculate_synthetic)
 
-        self.cb_calculate_uniformity = QCheckBox()
-        self.cb_calculate_uniformity.setText("计算FFC FourColor均匀性")
-        self.cb_calculate_uniformity.setChecked(False)
-        self.cb_calculate_uniformity.stateChanged.connect(self._useRX_config)
-        h_layout.addWidget(self.cb_calculate_uniformity)
+        h_layout0_0 = QHBoxLayout()
+        self.cb_ffc_uniformity = QCheckBox("计算FFC九点均匀性")
+        self.cb_ffc_uniformity.setChecked(False)
+        self.cb_ffc_P_uniformity = QCheckBox("计算FFC分位均匀性")
+        self.cb_ffc_P_uniformity.setChecked(False)
+        self.cb_fourcolor_uniformity = QCheckBox("计算FourColor均匀性")
+        self.cb_fourcolor_uniformity.setChecked(False)
+        # 两个控件绑定同一个槽
+        self.cb_ffc_uniformity.stateChanged.connect(self._useRX_config)
+        self.cb_ffc_P_uniformity.stateChanged.connect(self._useRX_config)
+        self.cb_fourcolor_uniformity.stateChanged.connect(self._useRX_config)
+        h_layout0_0.addWidget(self.cb_ffc_uniformity)
+        h_layout0_0.addWidget(self.cb_ffc_P_uniformity)
+        h_layout0_0.addWidget(self.cb_fourcolor_uniformity)
+
+        h_layout0_1 = QHBoxLayout()
+        self.cb_use_roi = QCheckBox("使用ROI")
+        self.cb_use_roi.setChecked(False)
+        self.cb_use_roi.stateChanged.connect(self._useROI_config)
+
+        self.label_cx = QLabel("ROI中心x坐标:")
+        self.te_cx = QLineEdit()
+        self.te_cx.setText("6688")
+        self.label_cy = QLabel("ROI中心y坐标:")
+        self.te_cy = QLineEdit()
+        self.te_cy.setText("4320")
+        self.label_radius = QLabel("ROI半径:")
+        self.te_radius = QLineEdit()
+        self.te_radius.setText("1000")
+
+        h_layout0_1.addWidget(self.cb_use_roi)
+        h_layout0_1.addWidget(self.label_cx)
+        h_layout0_1.addWidget(self.te_cx)
+        h_layout0_1.addWidget(self.label_cy)
+        h_layout0_1.addWidget(self.te_cy)
+        h_layout0_1.addWidget(self.label_radius)
+        h_layout0_1.addWidget(self.te_radius)
 
         h_layout0 = QHBoxLayout()
         self.btn_roi_config = QPushButton("ROI列表配置")
@@ -287,6 +285,8 @@ class CaptureFFC_CalUniformity_Plot_Window(QDialog):
         h_layout0.addWidget(self.btn_rx_config)
 
         main_layout.addLayout(h_layout)
+        main_layout.addLayout(h_layout0_0)
+        main_layout.addLayout(h_layout0_1)
         main_layout.addLayout(h_layout0)
         grid_layout.addLayout(main_layout, 19, 0)
 
@@ -366,8 +366,16 @@ class CaptureFFC_CalUniformity_Plot_Window(QDialog):
         self.cb_calculate_synthetic.hide()
         self.btn_rx_config.hide()
         self.btn_roi_config.hide()
+        self.cb_use_roi.hide()
+        self.label_cx.hide()
+        self.te_cx.hide()
+        self.label_cy.hide()
+        self.te_cy.hide()
+        self.label_radius.hide()
+        self.te_radius.hide()
 
     # 回填UI
+
     def fill_ui_by_params(self, p):
         self.line_edit_times.setText(p["avg_count"])
         self.line_edit_binn.setText(p["binning"])
@@ -380,7 +388,13 @@ class CaptureFFC_CalUniformity_Plot_Window(QDialog):
         self.line_edit_cyllist.setText(p["cyl_text"])
         self.line_edit_axislist.setText(p["axis_text"])
         self.cb_captureffc.setChecked(p["do_ffc"])
-        self.cb_calculate_uniformity.setChecked(p["do_uniformity"])
+        self.cb_ffc_uniformity.setChecked(p["do_ffc_uniformity"])
+        self.cb_ffc_P_uniformity.setChecked(p["do_ffc_p_uniformity"])
+        self.cb_fourcolor_uniformity.setChecked(p["do_fourcolor_uniformity"])
+        self.cb_use_roi.setChecked(p["use_roi"])
+        self.te_cx.setText(p["roi_cx"])
+        self.te_cy.setText(p["roi_cy"])
+        self.te_radius.setText(p["roi_radius"])
         light_val = p["light_source"]
         btn_id = LIGHT_ID_MAP[light_val]
         self.rgbw_btngroup.button(btn_id).setChecked(True)
@@ -437,7 +451,13 @@ class CaptureFFC_CalUniformity_Plot_Window(QDialog):
             "cyl_text": self.line_edit_cyllist.text().strip(),
             "axis_text": self.line_edit_axislist.text().strip(),
             "do_ffc": self.cb_captureffc.isChecked(),
-            "do_uniformity": self.cb_calculate_uniformity.isChecked(),
+            "do_ffc_uniformity": self.cb_ffc_uniformity.isChecked(),
+            "do_ffc_p_uniformity": self.cb_ffc_P_uniformity.isChecked(),
+            "do_fourcolor_uniformity": self.cb_fourcolor_uniformity.isChecked(),
+            "use_roi": self.cb_use_roi.isChecked(),
+            "roi_cx": self.te_cx.text().strip(),
+            "roi_cy": self.te_cy.text().strip(),
+            "roi_radius": self.te_radius.text().strip(),
             "light_source": self.rgbw_btngroup.checkedButton().text(),
             "plot_count": self.line_edit_pixelcount.text().strip(),
             "plot_coord": self.line_edit_vrange.text().strip(),
@@ -454,19 +474,48 @@ class CaptureFFC_CalUniformity_Plot_Window(QDialog):
             return
 
     def _useRX_config(self):
-        if self.cb_calculate_uniformity.isChecked():
-            if self.cb_useRX.isChecked():
-                self.btn_rx_config.show()
-                self.btn_roi_config.show()
+        ffc_normal = self.cb_ffc_uniformity.isChecked(
+        ) or self.cb_fourcolor_uniformity.isChecked()
+        ffc_p = self.cb_ffc_P_uniformity.isChecked()
+        any_checked = ffc_normal or ffc_p
+        use_rx = self.cb_useRX.isChecked()
+
+        self.btn_rx_config.show() if (any_checked and use_rx) else self.btn_rx_config.hide()
+
+        if ffc_normal:
+            self.cb_use_roi.hide()
+            self.btn_roi_config.show()
+        elif ffc_p:
+            self.cb_use_roi.show()
+            self.btn_roi_config.hide()
+        else:
+            self.cb_use_roi.hide()
+            self.btn_roi_config.hide()
+        if any_checked and not self._last_uniformity_any_checked and ffc_normal:
+            if use_rx:
                 QMessageBox.information(
                     self, "MLColorimeter", "请依次点击ROI列表配置按钮和RX列表配置设置ROI和RX", QMessageBox.Ok)
             else:
-                self.btn_roi_config.show()
                 QMessageBox.information(
                     self, "MLColorimeter", "请点击ROI列表配置按钮设置ROI", QMessageBox.Ok)
+        # 更新缓存状态
+        self._last_uniformity_any_checked = any_checked
+
+    def _useROI_config(self):
+        if self.cb_use_roi.isChecked():
+            self.label_cx.show()
+            self.label_cy.show()
+            self.te_cx.show()
+            self.te_cy.show()
+            self.label_radius.show()
+            self.te_radius.show()
         else:
-            self.btn_rx_config.hide()
-            self.btn_roi_config.hide()
+            self.label_cx.hide()
+            self.label_cy.hide()
+            self.te_cx.hide()
+            self.te_cy.hide()
+            self.label_radius.hide()
+            self.te_radius.hide()
 
     def _open_folder_dialog(self):
         # 打开文件夹选择对话框
@@ -577,10 +626,6 @@ class CaptureFFC_CalUniformity_Plot_Window(QDialog):
         for widget in show_weights:
             widget.setVisible(checked)
         self.cb_calculate_synthetic.setChecked(checked)
-        if self.cb_calculate_uniformity.isChecked():
-            self.btn_rx_config.show()
-        else:
-            self.btn_rx_config.hide()
 
     def _rgbw_changed(self, btn_id):
         try:
@@ -616,7 +661,9 @@ class CaptureFFC_CalUniformity_Plot_Window(QDialog):
 
             self.capture_ffc = self.cb_captureffc.isChecked()
             self.cal_synthetic = self.cb_calculate_synthetic.isChecked()
-            self.cal_uniformity = self.cb_calculate_uniformity.isChecked()
+            self.ffc_uniformity = self.cb_ffc_uniformity.isChecked()
+            self.ffc_p_uniformity = self.cb_ffc_P_uniformity.isChecked()
+            self.fourcolor_uniformity = self.cb_fourcolor_uniformity.isChecked()
 
             self.pixelcount = int(self.line_edit_pixelcount.text())
             self.vrange = [int(vrange)
@@ -696,7 +743,7 @@ class CaptureFFC_CalUniformity_Plot_Window(QDialog):
                 'cyl_list': self.cyllist,
                 'axis_list': self.axislist
             }
-            ffc_thread = CaptureFFCThread(ffc_parameters)
+            ffc_thread = TaskThread(capture_ffc_images, ffc_parameters)
             self.threads.append(ffc_thread)  # 添加到活动线程列表
             ffc_thread.finished.connect(self.start_calculate_synthetic)
             ffc_thread.error.connect(self._on_capture_error)
@@ -715,7 +762,8 @@ class CaptureFFC_CalUniformity_Plot_Window(QDialog):
                 'xyz_list': self.xyzlist,
                 'save_path': self.eye1_path
             }
-            synthetic_thread = CalSyntheticThread(synthetic_parameters)
+            synthetic_thread = TaskThread(
+                cal_synthetic_mean_images, synthetic_parameters)
             self.threads.append(synthetic_thread)
             synthetic_thread.finished.connect(self.start_calculate_uniformity)
             synthetic_thread.error.connect(self._on_capture_error)
@@ -725,8 +773,8 @@ class CaptureFFC_CalUniformity_Plot_Window(QDialog):
             self.start_calculate_uniformity()
 
     def start_calculate_uniformity(self):
-        if self.cb_calculate_uniformity.isChecked():
-            if not self.roi_dict:
+        if self.cb_fourcolor_uniformity.isChecked() or self.cb_ffc_uniformity.isChecked() or self.cb_ffc_P_uniformity.isChecked():
+            if not self.roi_dict and (self.cb_fourcolor_uniformity.isChecked() or self.cb_ffc_uniformity.isChecked()):
                 QMessageBox.warning(self, "MLColorimeter",
                                     "ROI未配置", QMessageBox.Ok)
                 self.btn_capture.setEnabled(True)
@@ -744,6 +792,11 @@ class CaptureFFC_CalUniformity_Plot_Window(QDialog):
                 QMessageBox.warning(self, "MLColorimeter",
                                     "请先选择保存路径", QMessageBox.Ok)
                 return
+
+            self.use_roi = self.cb_use_roi.isChecked()
+            self.roi_cx = self.te_cx.text().strip()
+            self.roi_cy = self.te_cy.text().strip()
+            self.roi_radius = self.te_radius.text().strip()
             self.btn_capture.setEnabled(False)
             self.is_running = True
             uniformity_parameters = {
@@ -756,10 +809,18 @@ class CaptureFFC_CalUniformity_Plot_Window(QDialog):
                 'binn_list': self.binnlist,
                 'exposure_map': self.exposure_map,
                 'roi_dict': self.roi_dict,
+                'cal_ffc': self.ffc_uniformity,
+                'cal_ffc_p': self.ffc_p_uniformity,
+                'cal_fourcolor': self.fourcolor_uniformity,
+                'use_roi': self.use_roi,
+                'roi_cx': self.roi_cx,
+                'roi_cy': self.roi_cy,
+                'roi_radius': self.roi_radius,
                 'use_RX': self.useRX,
                 'rx_dict': self.rx_dict
             }
-            uniformity_thread = CalUniformityThread(uniformity_parameters)
+            uniformity_thread = TaskThread(
+                cal_uniformity, uniformity_parameters)
             self.threads.append(uniformity_thread)
             uniformity_thread.finished.connect(self.on_all_tasks_finished)
             uniformity_thread.error.connect(self._on_capture_error)

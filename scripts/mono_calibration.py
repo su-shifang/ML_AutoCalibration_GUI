@@ -8,7 +8,7 @@ import tkinter as tk
 from tkinter import messagebox
 import pandas as pd
 from datetime import datetime
-from typing import List, Dict,Callable,Optional,Literal
+from typing import List, Dict, Callable, Optional, Literal
 import time
 import configparser
 import re
@@ -23,6 +23,8 @@ TARGET_GRAY_RATIO = 0.8  # 存入数据取0.8的
 SLEEP_INTERVAL = 1.0
 
 # 创建文件夹
+
+
 def create_directory(path):
     os.makedirs(path, exist_ok=True)
 
@@ -154,15 +156,15 @@ def generate_folder_name(folder_rule: str, aperture: str = "",
 
 def get_lum_rad_folder_rule(config_path: str):
     lum_folder_rule = ''
+    msg = ""
     rad_folder_rule = ''
     ini_path = os.path.join(config_path, "config.ini")
     if not os.path.exists(ini_path):
         print(f"Configuration file not found: {ini_path}")
-        return None, None
+        return None, None, msg
 
     config = configparser.ConfigParser()
     try:
-        msg=""
         config.read(ini_path, encoding='utf-8')
 
         if 'Luminance' in config:
@@ -170,20 +172,19 @@ def get_lum_rad_folder_rule(config_path: str):
                 'Folder_Rule', '').strip()
             lum_suffix = config['Luminance'].get('Suffix', '').strip()
         else:
-            msg="config.ini文件中缺少Luminance部分, 请检查eye1路径下的文件"
-            return None, None,msg
+            msg = "config.ini文件中缺少Luminance部分, 请检查eye1路径下的文件"
+            return None, None, msg
 
         if 'Radiance' in config:
             rad_folder_rule = config['Radiance'].get('Folder_Rule', '').strip()
             rad_suffix = config['Radiance'].get('Suffix', '').strip()
         else:
-            msg="config.ini文件中缺少Radiance部分, 请检查eye1路径下的文件"
-            return None, None,msg
-        return lum_folder_rule, rad_folder_rule,msg
+            msg = "config.ini文件中缺少Radiance部分, 请检查eye1路径下的文件"
+            return None, None, msg
+        return lum_folder_rule, rad_folder_rule, msg
     except Exception as e:
         msg = f"读取config.ini文件失败: {str(e)}"
-        return None, None,msg
-
+        return None, None, msg
 
 
 def update_status(level: MsgLevel, message: str, callback: Optional[Callable[[MsgLevel, str], None]] = None):
@@ -197,6 +198,7 @@ def update_status(level: MsgLevel, message: str, callback: Optional[Callable[[Ms
             print(msg)
     else:
         print(msg)
+
 
 def mono_calibration(
         colorimeter: mlcm.ML_Colorimeter,
@@ -232,7 +234,7 @@ def mono_calibration(
 ):
     try:
         update_status("INFO", "mono_calibration start", status_callback)
-                    
+
         if len(image_point) < 2 or len(roi_size) < 2:
             raise ValueError(
                 "image_point and roi_size must cotain at least 2 elements")
@@ -429,17 +431,18 @@ def mono_calibration_do_ffc(
         axis_list: List[int] = [0],
         expusure_offset: float = 0,
         gray_offset: float = 0,
-        exposure_time:float=100,
-        max_time:float=19000,
-        rate:int=1000000,
-        pixel_count:int=5000,
-        use_roi:bool=False,
+        exposure_time: float = 100,
+        max_time: float = 19000,
+        rate: int = 1000000,
+        pixel_count: int = 5000,
+        use_roi: bool = False,
         status_callback: Optional[Callable[[MsgLevel, str], None]] = None
 ):
     try:
         update_status("INFO", "mono_calibration_do_ffc start", status_callback)
         if len(image_point) < 2 or len(roi_size) < 2:
-            raise ValueError("image_point and roi_size must contain at least 2 elements")
+            raise ValueError(
+                "image_point and roi_size must contain at least 2 elements")
         image_x = int(image_point[0])
         image_y = int(image_point[1])
         roi_width = int(roi_size[0])
@@ -449,7 +452,8 @@ def mono_calibration_do_ffc(
         # set light source
         ret = mono.ml_set_light_source(light_source)
         if not ret.success:
-            raise RuntimeError(f"ml_set_light_source error, msg: {ret.message}")
+            raise RuntimeError(
+                f"ml_set_light_source error, msg: {ret.message}")
         # 统一设置相机参数，和mono_calibration对齐
         cfg_set = [
             ("binning_selector", binn_selector),
@@ -460,7 +464,8 @@ def mono_calibration_do_ffc(
         for cfg_name, cfg_val in cfg_set:
             ret = getattr(mono, f'ml_set_{cfg_name}')(cfg_val)
             if not ret.success:
-                raise RuntimeError(f"ml_set_{cfg_name} error, msg: {ret.message}")
+                raise RuntimeError(
+                    f"ml_set_{cfg_name} error, msg: {ret.message}")
 
         ret = mono.ml_set_aperture(aperture)
         if not ret.success:
@@ -471,149 +476,180 @@ def mono_calibration_do_ffc(
         results = []
         nd_loop = nd_list if do_nd else [None]
         for nd in nd_loop:
-            nd_str="None"
+            nd_str = "None"
             if nd is not None:
-                nd_str=mlcm.MLFilterEnum_to_str(nd)
+                nd_str = mlcm.MLFilterEnum_to_str(nd)
                 ret = mono.ml_move_nd_syn(nd)
                 if not ret.success:
-                    raise RuntimeError(f"ml_move_nd_syn error, msg: {ret.message}")
+                    raise RuntimeError(
+                        f"ml_move_nd_syn error, msg: {ret.message}")
             for gray in gray_range:
                 aeparams = mlcm.pyAEParams(dynamic_range=gray, target_max=gray +
-                                        0.05, target_min=gray - 0.05, max_time=max_time, rate=rate, pixel_count=pixel_count,use_roi=use_roi)
+                                           0.05, target_min=gray - 0.05, max_time=max_time, rate=rate, pixel_count=pixel_count, use_roi=use_roi)
                 ret = mono.ml_update_AE_params(aeparams)
                 if not ret.success:
-                    raise RuntimeError(f"ml_update_AE_params error at gray={gray}, msg: {ret.message}")
+                    raise RuntimeError(
+                        f"ml_update_AE_params error at gray={gray}, msg: {ret.message}")
                 for sph in sph_list:
-                        for cyl in cyl_list:
-                            for axis in axis_list:
-                                rx = mlcm.pyRXCombination(
-                                    sph=sph, cyl=cyl, axis=axis)
-                                ret = mono.ml_set_rx_syn(rx)
-                                if not ret.success:
-                                    raise RuntimeError(f"ml_set_rx_syn error, msg: {ret.message}")
-                                RX_str = mlcm.pyRXCombination_to_str(rx)
-                                capture_data_dict: Dict[mlcm.MLFilterEnum, mlcm.pyCaptureData] = dict()
-                                cali_config = mlcm.pyCalibrationConfig(
-                                    input_path=mono.ml_get_config_path(),
-                                    aperture=mono.ml_get_aperture(),
-                                    nd_filter_list=[nd] if nd is not None else [mlcm.MLFilterEnum.ND0],
-                                    color_filter_list=xyz_list if xyz_list else [mlcm.MLFilterEnum.X],
-                                    rx=rx,
-                                    light_source_list=[mono.ml_get_light_source()],
-                                    dark_flag=True,
-                                    ffc_flag=True,
-                                    color_shift_flag=False,
-                                    distortion_flag=False,
-                                    exposure_flag=False,
-                                    four_color_flag=False
-                                )
+                    for cyl in cyl_list:
+                        for axis in axis_list:
+                            rx = mlcm.pyRXCombination(
+                                sph=sph, cyl=cyl, axis=axis)
+                            ret = mono.ml_set_rx_syn(rx)
+                            if not ret.success:
+                                raise RuntimeError(
+                                    f"ml_set_rx_syn error, msg: {ret.message}")
+                            RX_str = mlcm.pyRXCombination_to_str(rx)
+                            capture_data_dict: Dict[mlcm.MLFilterEnum, mlcm.pyCaptureData] = dict(
+                            )
+                            cali_config = mlcm.pyCalibrationConfig(
+                                input_path=mono.ml_get_config_path(),
+                                aperture_list=[mono.ml_get_aperture()],
+                                nd_filter_list=[nd] if nd is not None else [
+                                    mlcm.MLFilterEnum.ND0],
+                                color_filter_list=xyz_list if xyz_list else [
+                                    mlcm.MLFilterEnum.X],
+                                rx=rx,
+                                light_source_list=[mono.ml_get_light_source()],
+                                dark_flag=True,
+                                ffc_flag=True,
+                                color_shift_flag=False,
+                                distortion_flag=False,
+                                exposure_flag=False,
+                                four_color_flag=False
+                            )
 
-                                if do_xyz:
-                                    ret=mono.ml_set_exposure(exposure=exposure)
+                            if do_xyz:
+                                ret = mono.ml_set_exposure(exposure=exposure)
+                                if not ret.success:
+                                    raise RuntimeError(
+                                        f"ml_set_exposure error, msg: {ret.message}")
+                                ret = mono.ml_capture_image_syn()
+                                if not ret.success:
+                                    raise RuntimeError(
+                                        f"ml_capture_image_syn error, msg: {ret.message}")
+                                capture_data = mono.ml_get_CaptureData()
+                                # 这里给一个默认XYZ值
+                                capture_data_dict[mlcm.MLFilterEnum.X] = capture_data
+                                ret = colorimeter.ml_set_CaptureData(
+                                    module_id, capture_data_dict)
+                                if not ret.success:
+                                    raise RuntimeError(
+                                        f"ml_set_CaptureData error, msg: {ret.message}")
+                                # load calibration data by calbration config
+                                ret = colorimeter.ml_load_calibration_data(
+                                    cali_config)
+                                if not ret.success:
+                                    raise RuntimeError(
+                                        f"ml_load_calibration_data error, msg: {ret.message}")
+
+                                # execute calibration process for capture data by calibration config
+                                ret = colorimeter.ml_image_process(cali_config)
+                                if not ret.success:
+                                    raise RuntimeError(
+                                        f"ml_image_process error, msg: {ret.message}")
+
+                                # get calibration data after calibration process
+                                processed_data = colorimeter.ml_get_processed_data(
+                                    module_id)
+
+                                img = processed_data[mlcm.CalibrationEnum.FFC][mlcm.MLFilterEnum.X].image
+                                average_gray = process_image(
+                                    img, image_x, image_y, roi_width, roi_height)
+                                average_gray += gray_offset
+                                exposure_time = mono.ml_get_exposure_time() + expusure_offset
+                                update_status(
+                                    f"{str(gray)}_{RX_str}_averageGray:{str(average_gray)}_exposureTime:{str(exposure_time)}")
+                                gray_ET = average_gray / exposure_time if exposure_time > 0 else 0
+                                luminance_k = luminance_no_xyz / gray_ET if gray_ET > 0 else 0
+                                radiance_k = radiance / gray_ET if gray_ET > 0 else 0
+                                results.append({
+                                    "GrayRaw": gray,
+                                    "Gray Range": f"{gray * 100:.1f}" + "%",
+                                    "NDFilter": nd_str,
+                                    "XYZFilter": "None",
+                                    "RX": RX_str,
+                                    "AVEGray": average_gray,
+                                    "ExposureTime": exposure_time,
+                                    "G/ET": gray_ET,
+                                    "Luminance": luminance_no_xyz,
+                                    "K(L)": luminance_k,
+                                    "Radiance": radiance,
+                                    "K(R)": radiance_k
+                                })
+                            else:
+                                for xyz in xyz_list:
+                                    ret = mono.ml_move_xyz_syn(xyz)
                                     if not ret.success:
-                                        raise RuntimeError(f"ml_set_exposure error, msg: {ret.message}")
+                                        raise RuntimeError(
+                                            f"ml_move_xyz_syn error, msg: {ret.message}")
+                                    ret = mono.ml_set_exposure(
+                                        exposure=exposure)
+                                    if not ret.success:
+                                        raise RuntimeError(
+                                            f"ml_set_exposure error, msg: {ret.message}")
                                     ret = mono.ml_capture_image_syn()
                                     if not ret.success:
-                                        raise RuntimeError(f"ml_capture_image_syn error, msg: {ret.message}")
+                                        raise RuntimeError(
+                                            f"ml_capture_image_syn error, msg: {ret.message}")
                                     capture_data = mono.ml_get_CaptureData()
-                                    # 这里给一个默认XYZ值
-                                    capture_data_dict[mlcm.MLFilterEnum.X] = capture_data
-                                    ret = colorimeter.ml_set_CaptureData(module_id, capture_data_dict)
+                                    capture_data_dict[xyz] = capture_data
+                                    ret = colorimeter.ml_set_CaptureData(
+                                        module_id, capture_data_dict)
                                     if not ret.success:
-                                        raise RuntimeError(f"ml_set_CaptureData error, msg: {ret.message}")
-                                    # load calibration data by calbration config
-                                    ret = colorimeter.ml_load_calibration_data(cali_config)
+                                        raise RuntimeError(
+                                            f"ml_set_CaptureData error, msg: {ret.message}")
+                                    ret = colorimeter.ml_load_calibration_data(
+                                        cali_config)
                                     if not ret.success:
-                                        raise RuntimeError(f"ml_load_calibration_data error, msg: {ret.message}")
-
-                                    # execute calibration process for capture data by calibration config
-                                    ret = colorimeter.ml_image_process(cali_config)
+                                        raise RuntimeError(
+                                            f"ml_load_calibration_data error, msg: {ret.message}")
+                                    ret = colorimeter.ml_image_process(
+                                        cali_config)
                                     if not ret.success:
-                                        raise RuntimeError(f"ml_image_process error, msg: {ret.message}")
-
-                                    # get calibration data after calibration process
-                                    processed_data = colorimeter.ml_get_processed_data(module_id)
-
-                                    img = processed_data[mlcm.CalibrationEnum.FFC][mlcm.MLFilterEnum.X].image
-                                    average_gray = process_image(img, image_x, image_y, roi_width, roi_height)
+                                        raise RuntimeError(
+                                            f"ml_image_process error, msg: {ret.message}")
+                                    processed_data = colorimeter.ml_get_processed_data(
+                                        module_id)
+                                    img = processed_data[mlcm.CalibrationEnum.FFC][xyz].image
+                                    average_gray = process_image(
+                                        img, image_x, image_y, roi_width, roi_height)
                                     average_gray += gray_offset
-                                    exposure_time = mono.ml_get_exposure_time() + expusure_offset
-                                    update_status(
-                                        f"{str(gray)}_{RX_str}_averageGray:{str(average_gray)}_exposureTime:{str(exposure_time)}")
-                                    gray_ET = average_gray / exposure_time if exposure_time > 0 else 0
-                                    luminance_k = luminance_no_xyz / gray_ET if gray_ET > 0 else 0
+                                    current_et = mono.ml_get_exposure_time() + expusure_offset
+                                    gray_ET = average_gray / current_et if current_et > 0 else 0
+                                    L_val = luminance_values[xyz]
+                                    luminance_k = L_val / gray_ET if gray_ET > 0 else 0
                                     radiance_k = radiance / gray_ET if gray_ET > 0 else 0
-                                    results.append({
+                                    xyz_str = mlcm.MLFilterEnum_to_str(xyz)
+                                    update_status(
+                                        "INFO", f"{nd_str}_{gray}_{xyz_str}_{RX_str}_averageGray:{average_gray:.2f}, exposureTime:{current_et:.2f}", status_callback)
+                                    row = {
                                         "GrayRaw": gray,
-                                        "Gray Range": f"{gray * 100:.1f}" + "%",
+                                        "Gray Range": f"{gray * 100:.1f}%",
                                         "NDFilter": nd_str,
-                                        "XYZFilter": "None",
+                                        "XYZFilter": xyz_str,
                                         "RX": RX_str,
                                         "AVEGray": average_gray,
-                                        "ExposureTime": exposure_time,
+                                        "ExposureTime": current_et,
                                         "G/ET": gray_ET,
-                                        "Luminance": luminance_no_xyz,
+                                        "Luminance": L_val,
                                         "K(L)": luminance_k,
                                         "Radiance": radiance,
                                         "K(R)": radiance_k
-                                    })
-                                else:
-                                    for xyz in xyz_list:
-                                        ret = mono.ml_move_xyz_syn(xyz)
-                                        if not ret.success:
-                                            raise RuntimeError(f"ml_move_xyz_syn error, msg: {ret.message}")
-                                        ret = mono.ml_set_exposure(exposure=exposure)
-                                        if not ret.success:
-                                            raise RuntimeError(f"ml_set_exposure error, msg: {ret.message}")
-                                        ret = mono.ml_capture_image_syn()
-                                        if not ret.success:
-                                            raise RuntimeError(f"ml_capture_image_syn error, msg: {ret.message}")
-                                        capture_data = mono.ml_get_CaptureData()
-                                        capture_data_dict[xyz] = capture_data
-                                        ret = colorimeter.ml_set_CaptureData(module_id, capture_data_dict)
-                                        if not ret.success:
-                                            raise RuntimeError(f"ml_set_CaptureData error, msg: {ret.message}")
-                                        ret = colorimeter.ml_load_calibration_data(cali_config)
-                                        if not ret.success:
-                                            raise RuntimeError(f"ml_load_calibration_data error, msg: {ret.message}")
-                                        ret = colorimeter.ml_image_process(cali_config)
-                                        if not ret.success:
-                                            raise RuntimeError(f"ml_image_process error, msg: {ret.message}")
-                                        processed_data = colorimeter.ml_get_processed_data(module_id)
-                                        img = processed_data[mlcm.CalibrationEnum.FFC][xyz].image
-                                        average_gray = process_image(img, image_x, image_y, roi_width, roi_height)
-                                        average_gray += gray_offset
-                                        current_et = mono.ml_get_exposure_time() + expusure_offset
-                                        gray_ET = average_gray / current_et if current_et > 0 else 0
-                                        L_val = luminance_values[xyz]
-                                        luminance_k = L_val / gray_ET if gray_ET > 0 else 0
-                                        radiance_k = radiance / gray_ET if gray_ET > 0 else 0
-                                        xyz_str = mlcm.MLFilterEnum_to_str(xyz)
-                                        update_status("INFO", f"{nd_str}_{gray}_{xyz_str}_{RX_str}_averageGray:{average_gray:.2f}, exposureTime:{current_et:.2f}", status_callback)
-                                        row = {
-                                            "GrayRaw": gray,
-                                            "Gray Range": f"{gray * 100:.1f}%",
-                                            "NDFilter": nd_str,
-                                            "XYZFilter": xyz_str,
-                                            "RX": RX_str,
-                                            "AVEGray": average_gray,
-                                            "ExposureTime": current_et,
-                                            "G/ET": gray_ET,
-                                            "Luminance": L_val,
-                                            "K(L)": luminance_k,
-                                            "Radiance": radiance,
-                                            "K(R)": radiance_k
-                                        }
-                                        results.append(row)
+                                    }
+                                    results.append(row)
 
         time.sleep(SLEEP_INTERVAL)
-        update_status("INFO","写入配置中...",status_callback)
+        update_status("INFO", "写入配置中...", status_callback)
 
-        target_items = [item for item in results if np.isclose(item["GrayRaw"], TARGET_GRAY_RATIO)]
+        target_items = [item for item in results if np.isclose(
+            item["GrayRaw"], TARGET_GRAY_RATIO)]
         if len(target_items) == 0:
-            update_status("WARN", "未找到80%灰度对应数据，跳过写入Luminance/Radiance JSON", status_callback)
+            update_status(
+                "WARN", "未找到80%灰度对应数据，跳过写入Luminance/Radiance JSON", status_callback)
         else:
-            update_status("INFO", f"找到 {len(target_items)} 条80%灰度匹配记录，开始生成配置文件夹", status_callback)
+            update_status(
+                "INFO", f"找到 {len(target_items)} 条80%灰度匹配记录，开始生成配置文件夹", status_callback)
             luminance_config_path = os.path.join(eye1_path, "Luminance")
             create_directory(luminance_config_path)
             radiance_config_path = os.path.join(eye1_path, "Radiance")
@@ -621,26 +657,33 @@ def mono_calibration_do_ffc(
             for item in target_items:
                 nd_filter = item["NDFilter"]
                 xyz_filter = item["XYZFilter"]
-                lum_file_name = generate_folder_name(lum_folder_rule, aperture, light_source, nd_filter, xyz_filter)
-                rad_file_name = generate_folder_name(rad_folder_rule, aperture, light_source, nd_filter, xyz_filter)
+                lum_file_name = generate_folder_name(
+                    lum_folder_rule, aperture, light_source, nd_filter, xyz_filter)
+                rad_file_name = generate_folder_name(
+                    rad_folder_rule, aperture, light_source, nd_filter, xyz_filter)
                 luminance_k = item["K(L)"]
                 radiance_k = item["K(R)"]
-                luminance_file_path = luminance_config_path if lum_file_name == "" else os.path.join(luminance_config_path, lum_file_name)
+                luminance_file_path = luminance_config_path if lum_file_name == "" else os.path.join(
+                    luminance_config_path, lum_file_name)
                 os.makedirs(luminance_file_path, exist_ok=True)
-                luminance_json_file_path = os.path.join(luminance_file_path, "Luminance.json")
+                luminance_json_file_path = os.path.join(
+                    luminance_file_path, "Luminance.json")
                 data = {"Luminance": [[float(luminance_k), 0]]}
                 save_json(data, luminance_json_file_path)
 
-                radiance_file_path = radiance_config_path if rad_file_name == "" else os.path.join(radiance_config_path, rad_file_name)
+                radiance_file_path = radiance_config_path if rad_file_name == "" else os.path.join(
+                    radiance_config_path, rad_file_name)
                 os.makedirs(radiance_file_path, exist_ok=True)
-                radiance_json_file_path = os.path.join(radiance_file_path, "Radiance.json")
+                radiance_json_file_path = os.path.join(
+                    radiance_file_path, "Radiance.json")
                 data1 = {"Radiance": [[float(radiance_k), 0]]}
                 save_json(data1, radiance_json_file_path)
-                update_status("INFO", f"处理记录: ND={nd_filter}, XYZ={xyz_filter}, RX={item.get('RX','')}, K(L)={luminance_k:.4f}", status_callback)
+                update_status(
+                    "INFO", f"处理记录: ND={nd_filter}, XYZ={xyz_filter}, RX={item.get('RX', '')}, K(L)={luminance_k:.4f}", status_callback)
         time.sleep(SLEEP_INTERVAL)
         update_status("INFO", f"写入完成，保存数据表到: {out_path}", status_callback)
         save_results_to_excel(results, out_path)
-        
+
     except Exception as e:
         # 只要发生任何异常，都会先推送ERROR消息给UI
         err_msg = f"{type(e).__name__}: {str(e)}"
@@ -680,10 +723,12 @@ if __name__ == "__main__":
         do_nd = True   # False: module not have NDFilter
         do_xyz = True  # False: module not have XYZFilter
         # nd filter to switch during measurement
-        nd_list = [mlcm.MLFilterEnum.ND0, mlcm.MLFilterEnum.ND1, mlcm.MLFilterEnum.ND2, mlcm.MLFilterEnum.ND3, mlcm.MLFilterEnum.ND4]
+        nd_list = [mlcm.MLFilterEnum.ND0, mlcm.MLFilterEnum.ND1,
+                   mlcm.MLFilterEnum.ND2, mlcm.MLFilterEnum.ND3, mlcm.MLFilterEnum.ND4]
         # xyz filter to switch during measurement
-        xyz_list = [mlcm.MLFilterEnum.X, mlcm.MLFilterEnum.Y, mlcm.MLFilterEnum.Z, mlcm.MLFilterEnum.Clear]
-        
+        xyz_list = [mlcm.MLFilterEnum.X, mlcm.MLFilterEnum.Y,
+                    mlcm.MLFilterEnum.Z, mlcm.MLFilterEnum.Clear]
+
         # gray range for calibration
         gray_range = [0.5, 0.6, 0.7, 0.8, 0.9]
 

@@ -25,11 +25,9 @@ from ui.color.mono_calibration_colorcamera_window import MonoCalibrationColorCam
 from ui.gray.FFC_calculate_binning_window import FFCCalculateBinningWindow
 from ui.gray.fit_online_window import FitOnlineWindow
 from ui.version_window import VersionWindow
-from ui.tool.daogui_vid_window import DaoGuiVIDWindow
 from ui.tool.image_detection_window import ImageDetectionWindow
-from ui.tool.resizeFFCimages_window import ResizeFFCImagesWindow
-from ui.tool.generate_colorshift_window import GenerateColorShift
 from ui.tool.config_detection_window import ConfigDetectionWindow
+from ui.tool.capture_ffccenter_gray_window import CaptureFFCCenterGrayWindow
 
 
 class MainWindow(QMainWindow):
@@ -62,9 +60,10 @@ class MainWindow(QMainWindow):
         self.version_window = None
         self.daogui_window = None
         self.imagedetction_window = None
-        self.resize_ffc_images_window = None
-        self.generate_colorshift_window = None
+        # self.resize_ffc_images_window = None
+        # self.generate_colorshift_window = None
         self.config_detection_window = None
+        self.capture_ffc_center_gray_window = None
 
     def _init_ui(self):
         # 创建菜单栏
@@ -83,7 +82,6 @@ class MainWindow(QMainWindow):
         # Scripts 菜单
         scripts_menu = menubar.addMenu("&Scripts_Gray")
         scripts_menu1 = menubar.addMenu("&Scripts_Color")
-        scripts_menu2 = menubar.addMenu("&Daogui_VID")
         scripts_menu3 = menubar.addMenu("&Scripts_Tool")
 
         help_Action = menubar.addAction("Help")
@@ -137,20 +135,20 @@ class MainWindow(QMainWindow):
         script14_action = QAction("circle_polynomial_fit_online", self)
         script14_action.triggered.connect(self.fit_online)
 
-        script15_action = QAction("daogui_vid_mtf", self)
-        script15_action.triggered.connect(self.daogui_vid)
-
         script16_action = QAction("image_detection", self)
         script16_action.triggered.connect(self.image_detection)
 
-        script17_action = QAction("resize_FFC_images", self)
-        script17_action.triggered.connect(self.resize_FFC_images)
+        # script17_action = QAction("resize_FFC_images", self)
+        # script17_action.triggered.connect(self.resize_FFC_images)
 
-        script18_action = QAction("generate_ColorShift", self)
-        script18_action.triggered.connect(self.generate_ColorShift)
+        # script18_action = QAction("generate_ColorShift", self)
+        # script18_action.triggered.connect(self.generate_ColorShift)
 
         script19_action = QAction("config_Detection", self)
         script19_action.triggered.connect(self.config_Detection)
+
+        script20_action = QAction("capture_ffc_center_gray", self)
+        script20_action.triggered.connect(self.capture_ffc_center_gray)
 
         scripts_menu.addAction(script1_action)
         scripts_menu.addAction(script2_action)
@@ -166,11 +164,11 @@ class MainWindow(QMainWindow):
         scripts_menu1.addAction(script12_action)
         scripts_menu.addAction(script13_action)
         scripts_menu.addAction(script14_action)
-        scripts_menu2.addAction(script15_action)
         scripts_menu3.addAction(script16_action)
-        scripts_menu3.addAction(script17_action)
-        scripts_menu3.addAction(script18_action)
+        # scripts_menu3.addAction(script17_action)
+        # scripts_menu3.addAction(script18_action)
         scripts_menu3.addAction(script19_action)
+        scripts_menu3.addAction(script20_action)
 
     def create_main_widget(self):
         # 主控件
@@ -324,25 +322,25 @@ class MainWindow(QMainWindow):
         self.fit_online_window_ = FitOnlineWindow()
         self.fit_online_window_.exec_()
 
-    def daogui_vid(self):
-        self.daogui_window = DaoGuiVIDWindow()
-        self.daogui_window.exec_()
-
     def image_detection(self):
         self.imagedetction_window = ImageDetectionWindow()
         self.imagedetction_window.exec_()
 
-    def resize_FFC_images(self):
-        self.resize_ffc_images_window = ResizeFFCImagesWindow()
-        self.resize_ffc_images_window.exec_()
+    # def resize_FFC_images(self):
+    #     self.resize_ffc_images_window = ResizeFFCImagesWindow()
+    #     self.resize_ffc_images_window.exec_()
 
-    def generate_ColorShift(self):
-        self.generate_colorshift_window = GenerateColorShift()
-        self.generate_colorshift_window.exec_()
+    # def generate_ColorShift(self):
+    #     self.generate_colorshift_window = GenerateColorShift()
+    #     self.generate_colorshift_window.exec_()
 
     def config_Detection(self):
         self.config_detection_window = ConfigDetectionWindow()
         self.config_detection_window.exec_()
+
+    def capture_ffc_center_gray(self):
+        self.capture_ffc_center_gray_window = CaptureFFCCenterGrayWindow()
+        self.capture_ffc_center_gray_window.exec_()
 
     def closeEvent(self, event):
         event.accept()

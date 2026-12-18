@@ -430,7 +430,7 @@ def cal_uniformity2(
                     # calibration config for measurement
                     cali_config = mlcm.pyCalibrationConfig(
                         input_path=cali_path,
-                        aperture=mono.ml_get_aperture(),
+                        aperture_list=[mono.ml_get_aperture()],
                         nd_filter_list=[nd],
                         color_filter_list=xyz_list,
                         rx=rx,

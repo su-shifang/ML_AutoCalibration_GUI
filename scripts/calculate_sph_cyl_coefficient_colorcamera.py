@@ -38,10 +38,14 @@ def calculate_sph_cyl_coefficinet(
     try:
         update_status(
             "INFO", f"[colorcamera] calculate sph and cyl coefficient start,time: {run_time_tag}")
+        if 0 not in sph_list:
+            raise ValueError("sph_list must contain 0 for normalization.")
+        if 0 not in cyl_list:
+            raise ValueError("cyl_list must contain 0 for normalization.")
         os.makedirs(save_path, exist_ok=True)
-        mudule_id = 1
+        module_id = 1
         ml_mono = colorimeter.ml_bino_manage.ml_get_module_by_id(
-            module_id=mudule_id)
+            module_id=module_id)
         pixel_format = mlcm.MLPixelFormat.MLBayerRG12
         ret = ml_mono.ml_set_pixel_format(pixel_format)
         if not ret.success:
@@ -55,13 +59,12 @@ def calculate_sph_cyl_coefficinet(
         if not ret.success:
             raise RuntimeError(f"ml_set_exposure error, {ret.message}")
 
-        save_xlsx = save_path + "\\" + file_name
+        save_xlsx = os.path.join(save_path, file_name)
         wb = Workbook()
         wb.save(save_xlsx)
         wb = load_workbook(save_xlsx)
         wb.remove(wb["Sheet"])
-        title = str("coefficient")
-        ws = wb.create_sheet(title=title)
+        ws = wb.create_sheet(title="coefficient")
         line = []
         ws.append(line)
         line = []
@@ -75,17 +78,18 @@ def calculate_sph_cyl_coefficinet(
                 rx = mlcm.pyRXCombination(sph=sph, cyl=0, axis=0)
                 ret = ml_mono.ml_set_rx_syn(rx)
                 if not ret.success:
-                    raise RuntimeError(f"ml_set_rx_syn error, {ret.message}")
+                    raise RuntimeError(
+                        f"avg{str(i)}_ml_set_rx_syn error, {ret.message}")
 
                 ret = ml_mono.ml_capture_image_syn()
                 if not ret.success:
                     raise RuntimeError(
-                        f"ml_capture_image_syn error, {ret.message}")
+                        f"avg{str(i)}_ml_capture_image_syn error, {ret.message}")
 
                 img = ml_mono.ml_get_image()
                 X, Y, Z = cv2.split(img)  # type: ignore
                 cv2.imwrite(os.path.join(
-                    save_path, f"{mlcm.pyRXCombination_to_str(rx)}.tif"), Y)
+                    save_path, f"avg{str(i)}_{mlcm.pyRXCombination_to_str(rx)}.tif"), Y)
 
                 gray = cv2.mean(
                     Y[roi.y:roi.y+roi.height, roi.x:roi.x+roi.width])[0]
@@ -93,10 +97,11 @@ def calculate_sph_cyl_coefficinet(
 
                 if sph == 0:
                     last_sph = gray
-            for i in range(len(sph_coefficient)):
-                sph_coefficient[i] = format(
-                    sph_coefficient[i] / last_sph, ".3f")
-            update_status("INFO", f"sph coefficient: {sph_coefficient}")
+            for idx in range(len(sph_coefficient)):
+                sph_coefficient[idx] = format(
+                    sph_coefficient[idx] / last_sph, ".3f")
+            update_status(
+                "INFO", f"avg{str(i)}_sph coefficient: {sph_coefficient}")
             line = ["sph_coefficient", *sph_coefficient]
             ws.append(line)
             line = []
@@ -107,27 +112,29 @@ def calculate_sph_cyl_coefficinet(
                 rx = mlcm.pyRXCombination(sph=0, cyl=cyl, axis=0)
                 ret = ml_mono.ml_set_rx_syn(rx)
                 if not ret.success:
-                    raise RuntimeError(f"ml_set_rx_syn error, {ret.message}")
+                    raise RuntimeError(
+                        f"avg{str(i)}_ml_set_rx_syn error, {ret.message}")
 
                 ret = ml_mono.ml_capture_image_syn()
                 if not ret.success:
                     raise RuntimeError(
-                        f"ml_capture_image_syn error, {ret.message}")
+                        f"avg{str(i)}_ml_capture_image_syn error, {ret.message}")
 
                 img = ml_mono.ml_get_image()
                 X, Y, Z = cv2.split(img)  # type: ignore
                 cv2.imwrite(os.path.join(
-                    save_path, f"{mlcm.pyRXCombination_to_str(rx)}.tif"), Y)
+                    save_path, f"avg{str(i)}_{mlcm.pyRXCombination_to_str(rx)}.tif"), Y)
                 gray = cv2.mean(
                     Y[roi.y:roi.y+roi.height, roi.x:roi.x+roi.width])[0]
                 cyl_coefficient.append(gray)
 
                 if cyl == 0:
                     last_cyl = gray
-            for i in range(len(cyl_coefficient)):
-                cyl_coefficient[i] = format(
-                    cyl_coefficient[i] / last_cyl, ".3f")
-            update_status("INFO", f"cyl coefficient: {cyl_coefficient}")
+            for idx in range(len(cyl_coefficient)):
+                cyl_coefficient[idx] = format(
+                    cyl_coefficient[idx] / last_cyl, ".3f")
+            update_status(
+                "INFO", f"avg{str(i)}_cyl coefficient: {cyl_coefficient}")
             print(cyl_coefficient)
             line = ["cyl_coefficient", *cyl_coefficient]
             ws.append(line)

@@ -806,7 +806,7 @@ class FiledCurveWindow(QDialog):
             prefix = "🟡 "
         else:
             prefix = "⚪ "
-        full_text = f"{prefix}{datetime.now().strftime("%Y-%m-%d_%H-%M-%S.%f")[:-3]} {msg}\n"
+        full_text = f"{prefix}{datetime.now().strftime('%Y-%m-%d_%H-%M-%S.%f')[:-3]} {msg}\n"
         cursor.insertText(full_text, fmt)
         self.log_box.setTextCursor(cursor)
         # 自动滚动到底部

@@ -6,6 +6,7 @@ import numpy as np
 from datetime import datetime
 import matplotlib.pyplot as plt
 from openpyxl import Workbook
+import time
 
 MsgLevel = Literal["INFO", "WARN", "ERROR"]
 
@@ -103,6 +104,13 @@ def measurement(
     ffc_xlsx: str,
     fourcolor_xlsx: str,
     uniformity_path: str,
+    cal_ffc: bool = False,
+    cal_ffc_p: bool = False,
+    cal_fourcolor: bool = False,
+    use_roi: bool = False,
+    roi_cx: int = 0,
+    roi_cy: int = 0,
+    roi_radius: int = 0,
     status_callback:  Optional[Callable[[MsgLevel, str], None]] = None
 ):
     try:
@@ -110,6 +118,8 @@ def measurement(
         # capture data
         capture_data_dict = dict()
         for xyz in xyz_list:
+            update_status(
+                "INFO", f"get capture data for {mlcm.MLFilterEnum_to_str(xyz)}", status_callback)
             ret = mono.ml_move_xyz_syn(xyz)
             if not ret.success:
                 raise RuntimeError(
@@ -127,25 +137,28 @@ def measurement(
 
             capture_data = mono.ml_get_CaptureData()
             capture_data_dict[xyz] = capture_data
+        update_status("INFO", f"set capture data...", status_callback)
         # set capture data for measurement
         ret = colorimeter.ml_set_CaptureData(module_id, capture_data_dict)
         if not ret.success:
             raise RuntimeError(f"ml_set_CaptureData error, msg: {ret.message}")
 
         # load calibration data by calbration config
+        update_status("INFO", f"load calibration data...", status_callback)
         ret = colorimeter.ml_load_calibration_data(cali_config)
         if not ret.success:
             raise RuntimeError(
                 f"ml_load_calibration_data error, msg: {ret.message}")
-
+        update_status("INFO", f"execute calibration process...",
+                      status_callback)
         # execute calibration process for capture data by calibration config
         ret = colorimeter.ml_image_process(cali_config)
         if not ret.success:
             raise RuntimeError(f"ml_image_process error, msg: {ret.message}")
-
+        update_status("INFO", f"get calibration data...", status_callback)
         # get calibration data after calibration process
         processed_data = colorimeter.ml_get_processed_data(module_id)
-
+        update_status("INFO", f"save calibration data...", status_callback)
         # save calibration data
         ret = colorimeter.ml_save_processed_data(
             module_id, processed_data, save_config)
@@ -157,98 +170,160 @@ def measurement(
         binn_scale = mlcm.Binning_to_Int(binn)
         half_size_scaled = half_size/binn_scale
 
-        for xyz in xyz_list:
-            img = processed_data[mlcm.CalibrationEnum.FFC][xyz].image
-            xyz_str = mlcm.MLFilterEnum_to_str(xyz)
-            nd_str = mlcm.MLFilterEnum_to_str(nd)
-            light_src = mono.ml_get_light_source()
+        if cal_ffc or cal_ffc_p:
+            update_status("INFO", f"ffc uniformity...", status_callback)
+            ffc_path = os.path.join(uniformity_path, "afterFFC")
+            os.makedirs(ffc_path, exist_ok=True)
+            for xyz in xyz_list:
+                update_status(
+                    "INFO", f"get ffc uniformity data for {mlcm.MLFilterEnum_to_str(xyz)}", status_callback)
+                img = processed_data[mlcm.CalibrationEnum.FFC][xyz].image
+                xyz_str = mlcm.MLFilterEnum_to_str(xyz)
+                nd_str = mlcm.MLFilterEnum_to_str(nd)
+                light_src = mono.ml_get_light_source()
+                cv2.imwrite(os.path.join(
+                    ffc_path, f"{xyz_str}_{nd_str}_{light_src}.tif"), img)
 
-            gray_list = []
-            for rect in roi_list:
-                if not check_roi_valid(img, rect):
-                    update_status(
-                        "WARN", f"ROI out of image range! RX={RX_str}, XYZ={xyz_str}", status_callback)
-                roi_img = img[rect.y: rect.y+rect.height,
-                              rect.x: rect.x+rect.width]
-                gray = cv2.mean(roi_img)[0]
-                gray_list.append(gray)
+                if cal_ffc and cal_ffc_p:
+                    gray_list = []
+                    all_list = []
+                    for rect in roi_list:
+                        if not check_roi_valid(img, rect):
+                            update_status(
+                                "WARN", f"ROI out of image range! RX={RX_str}, XYZ={xyz_str}", status_callback)
+                        roi_img = img[rect.y: rect.y+rect.height,
+                                      rect.x: rect.x+rect.width]
+                        pix = roi_img.flatten()
+                        gray = cv2.mean(roi_img)[0]
+                        p5, p50, p95 = np.percentile(
+                            pix, [5, 50, 95], method="lower")
+                        gray_list.append(gray)
+                        all_list.append(gray)
+                        all_list.append(p5)
+                        all_list.append(p50)
+                        all_list.append(p95)
 
-            mean_val = np.mean(gray_list)
-            std_val = np.std(gray_list, ddof=1)
-            min_val = min(gray_list)
-            max_val = max(gray_list)
-            minmax_ratio = min_val/max_val if max_val != 0 else 0.0
-            uniformity = 1-0.5*(max_val-min_val) / \
-                mean_val if mean_val != 0 else 0.0
-            # 写入FFC表格
-            row_data = [RX_str, xyz_str, nd_str, light_src] + gray_list + \
-                [mean_val, std_val, min_val, max_val, minmax_ratio, uniformity]
-            ffc_ws.append(row_data)
+                    mean_val = np.mean(gray_list)
+                    std_val = np.std(gray_list, ddof=1)
+                    min_val = min(gray_list)
+                    max_val = max(gray_list)
+                    minmax_ratio = min_val/max_val if max_val != 0 else 0.0
+                    uniformity = 1-0.5*(max_val-min_val) / \
+                        mean_val if mean_val != 0 else 0.0
+                    # 写入FFC表格
+                    row_data = [RX_str, xyz_str, nd_str, light_src] + all_list + \
+                        [mean_val, std_val, min_val, max_val,
+                            minmax_ratio, uniformity]
+                    ffc_ws.append(row_data)
+                elif cal_ffc:
+                    gray_list = []
+                    for rect in roi_list:
+                        if not check_roi_valid(img, rect):
+                            update_status(
+                                "WARN", f"ROI out of image range! RX={RX_str}, XYZ={xyz_str}", status_callback)
+                        roi_img = img[rect.y: rect.y+rect.height,
+                                      rect.x: rect.x+rect.width]
+                        gray = cv2.mean(roi_img)[0]
+                        gray_list.append(gray)
 
-            # matplotlib 绘图保存
-            row, col = img.shape[0], img.shape[1]
-            center_row, center_col = int(row / 2), int(col / 2)
+                    mean_val = np.mean(gray_list)
+                    std_val = np.std(gray_list, ddof=1)
+                    min_val = min(gray_list)
+                    max_val = max(gray_list)
+                    minmax_ratio = min_val/max_val if max_val != 0 else 0.0
+                    uniformity = 1-0.5*(max_val-min_val) / \
+                        mean_val if mean_val != 0 else 0.0
+                    # 写入FFC表格
+                    row_data = [RX_str, xyz_str, nd_str, light_src] + gray_list + \
+                        [mean_val, std_val, min_val, max_val,
+                            minmax_ratio, uniformity]
+                    ffc_ws.append(row_data)
+                else:
+                    if use_roi:
+                        mask = np.zeros_like(img, dtype=np.uint8)
+                        cv2.circle(mask, (roi_cx, roi_cy),
+                                   roi_radius, color=255, thickness=-1)
+                        pix = img[mask == 255]
+                        mean_gray = cv2.mean(img, mask=mask)[0]
+                    else:
+                        pix = img.flatten()
+                        mean_gray = cv2.mean(img)[0]
+                    p5, p50, p95 = np.percentile(
+                        pix, [5, 50, 95], method="lower")
+                    # 写入FFC表格
+                    row_data = [RX_str, xyz_str, nd_str, light_src] + [mean_gray] + \
+                        [str(p5), str(p50), str(p95)]
+                    ffc_ws.append(row_data)
 
-            fig = plt.figure(figsize=(16, 4))
-            plt.subplot(1, 2, 1)
-            plt.imshow(img, cmap="jet", vmin=vrange[0], vmax=vrange[1])
-            plt.xlabel("Col(pixel)")
-            plt.ylabel("Row(pixel)")
-            plt.colorbar(label="(FFC)")
-            plt.title(f"FFC_{mlcm.Binning_to_str(binn)}_{RX_str}_{xyz_str}")
-            plt.subplot(1, 2, 2)
-            h_line = img[center_row, int(
-                center_col - half_size_scaled): int(center_col + half_size_scaled)]
-            v_line = img[int(center_row - half_size_scaled): int(center_row + half_size_scaled), center_col]
-            plt.plot(h_line)
-            plt.plot(v_line)
-            plt.grid(which="both")
-            plt.xlabel("Position(pixel)")
-            plt.ylabel("gray value")
-            plt.ylim(vrange)
-            plt.legend(["Along-Col", "Along-Row"])
-            # 显示图形
-            # plt.show(block=True)
-            # 保存图形
-            img_save_path = os.path.join(
-                uniformity_path, f"FFC_{mlcm.Binning_to_str(binn)}_{RX_str}_{xyz_str}.png")
-            plt.savefig(img_save_path, bbox_inches="tight")
-            plt.close(fig)
+                # matplotlib 绘图保存
+                row, col = img.shape[0], img.shape[1]
+                center_row, center_col = int(row / 2), int(col / 2)
 
-        ffc_wb.save(ffc_xlsx)
+                fig = plt.figure(figsize=(16, 4))
+                plt.subplot(1, 2, 1)
+                plt.imshow(img, cmap="jet", vmin=vrange[0], vmax=vrange[1])
+                plt.xlabel("Col(pixel)")
+                plt.ylabel("Row(pixel)")
+                plt.colorbar(label="(FFC)")
+                plt.title(
+                    f"FFC_{mlcm.Binning_to_str(binn)}_{RX_str}_{xyz_str}")
+                plt.subplot(1, 2, 2)
+                h_line = img[center_row, int(
+                    center_col - half_size_scaled): int(center_col + half_size_scaled)]
+                v_line = img[int(center_row - half_size_scaled)                             : int(center_row + half_size_scaled), center_col]
+                plt.plot(h_line)
+                plt.plot(v_line)
+                plt.grid(which="both")
+                plt.xlabel("Position(pixel)")
+                plt.ylabel("gray value")
+                plt.ylim(vrange)
+                plt.legend(["Along-Col", "Along-Row"])
+                # 显示图形
+                # plt.show(block=True)
+                # 保存图形
+                img_save_path = os.path.join(
+                    uniformity_path, f"FFC_{mlcm.Binning_to_str(binn)}_{RX_str}_{xyz_str}.png")
+                plt.savefig(img_save_path, bbox_inches="tight")
+                plt.close(fig)
 
-        # 四色数据统计
-        fourcolor_img_list = [
-            processed_data[mlcm.CalibrationEnum.FinalResult][mlcm.MLFilterEnum.Y].image,
-            processed_data[mlcm.CalibrationEnum.Chroma][mlcm.MLFilterEnum.X].image,
-            processed_data[mlcm.CalibrationEnum.Chroma][mlcm.MLFilterEnum.Y].image,
-        ]
-        fourcolor_img_name_list = ["Luminance", "Cx", "Cy"]
+            ffc_wb.save(ffc_xlsx)
+        if cal_fourcolor:
+            update_status("INFO", f"fourcolor uniformity...", status_callback)
+            # 四色数据统计
+            fourcolor_img_list = [
+                processed_data[mlcm.CalibrationEnum.FinalResult][mlcm.MLFilterEnum.Y].image,
+                processed_data[mlcm.CalibrationEnum.Chroma][mlcm.MLFilterEnum.X].image,
+                processed_data[mlcm.CalibrationEnum.Chroma][mlcm.MLFilterEnum.Y].image,
+            ]
+            fourcolor_img_name_list = ["Luminance", "Cx", "Cy"]
 
-        for idx, img in enumerate(fourcolor_img_list):
-            name = fourcolor_img_name_list[idx]
-            gray_list = []
-            for rect in roi_list:
-                if not check_roi_valid(img, rect):
-                    update_status(
-                        "WARN", f"ROI out of image range!", status_callback)
-                roi_img = img[rect.y: rect.y +
-                              rect.height, rect.x: rect.x+rect.width]
-                gray = cv2.mean(roi_img)[0]
-                gray_list.append(gray)
+            for idx, img in enumerate(fourcolor_img_list):
+                name = fourcolor_img_name_list[idx]
+                update_status(
+                    "INFO", f"get fourcolor uniformity data for {name}", status_callback)
 
-            mean_val = np.mean(gray_list)
-            std_val = np.std(gray_list, ddof=1)
-            min_val = min(gray_list)
-            max_val = max(gray_list)
-            minmax_ratio = min_val/max_val if max_val != 0 else 0.0
-            uniformity = 1-0.5*(max_val-min_val) / \
-                mean_val if mean_val != 0 else 0.0
-            row_data = [RX_str, name, nd_str, light_src] + gray_list + \
-                [mean_val, std_val, min_val, max_val, minmax_ratio, uniformity]
-            fourcolor_ws.append(row_data)
+                gray_list = []
+                for rect in roi_list:
+                    if not check_roi_valid(img, rect):
+                        update_status(
+                            "ERROR", f"ROI out of image range: {rect.x, rect.y, rect.width, rect.height}", status_callback)
+                    roi_img = img[rect.y: rect.y +
+                                  rect.height, rect.x: rect.x+rect.width]
+                    gray = cv2.mean(roi_img)[0]
+                    gray_list.append(gray)
 
-        fourcolor_wb.save(fourcolor_xlsx)
+                mean_val = np.mean(gray_list)
+                std_val = np.std(gray_list, ddof=1)
+                min_val = min(gray_list)
+                max_val = max(gray_list)
+                minmax_ratio = min_val/max_val if max_val != 0 else 0.0
+                uniformity = 1-0.5*(max_val-min_val) / \
+                    mean_val if mean_val != 0 else 0.0
+                row_data = [RX_str, name, nd_str, light_src] + gray_list + \
+                    [mean_val, std_val, min_val, max_val, minmax_ratio, uniformity]
+                fourcolor_ws.append(row_data)
+
+            fourcolor_wb.save(fourcolor_xlsx)
     except Exception as e:
         # 只要发生任何异常，都会先推送ERROR消息给UI
         err_msg = f"{type(e).__name__}: {str(e)}"
@@ -366,6 +441,13 @@ def cal_uniformity(
     binn_list: List[mlcm.Binning],
     exposure_map: Dict[mlcm.MLFilterEnum, mlcm.pyExposureSetting],
     roi_dict: Dict[mlcm.Binning, List[mlcm.pyCVRect]],
+    cal_ffc: bool = True,
+    cal_ffc_p: bool = False,
+    cal_fourcolor: bool = False,
+    use_roi: bool = False,
+    roi_cx: int = 0,
+    roi_cy: int = 0,
+    roi_radius: int = 0,
     use_RX: bool = False,
     rx_dict: Optional[Dict[mlcm.MLFilterEnum, List]] = None,
     status_callback:  Optional[Callable[[MsgLevel, str], None]] = None
@@ -408,8 +490,26 @@ def cal_uniformity(
                 binn_title = str(pow(2, int(binn))) + "X" + \
                     str(pow(2, int(binn)))
                 ffc_ws = ffc_wb.create_sheet(title=binn_title)
-                ffc_title = ["RX", "ColorFilter", "NDFilter", "Light Source", "ROI1", "ROI2", "ROI3",
-                             "ROI4", "ROI5", "ROI6", "ROI7", "ROI8", "ROI9", "Mean", "Std", "Min", "Max", "Min/Max", "Uniformity"]
+                if cal_ffc and cal_ffc_p:
+                    ffc_title = ["RX", "ColorFilter", "NDFilter", "Light Source",
+                                 "ROI1", "ROI1_p5", "ROI1_p50", "ROI1_p95",
+                                 "ROI2", "ROI2_p5", "ROI2_p50", "ROI2_p95",
+                                 "ROI3", "ROI3_p5", "ROI3_p50", "ROI3_p95",
+                                 "ROI4", "ROI4_p5", "ROI4_p50", "ROI4_p95",
+                                 "ROI5", "ROI5_p5", "ROI5_p50", "ROI5_p95",
+                                 "ROI6", "ROI6_p5", "ROI6_p50", "ROI6_p95",
+                                 "ROI7", "ROI7_p5", "ROI7_p50", "ROI7_p95",
+                                 "ROI8", "ROI8_p5", "ROI8_p50", "ROI8_p95",
+                                 "ROI9", "ROI9_p5", "ROI9_p50", "ROI9_p95",
+                                 "Mean", "Std", "Min", "Max", "Min/Max", "Uniformity"]
+                elif cal_ffc_p:
+                    ffc_title = ["RX", "ColorFilter", "NDFilter",
+                                 "Light Source", "Mean", "p5", "p50", "p95"]
+                elif cal_ffc:
+                    ffc_title = ["RX", "ColorFilter", "NDFilter", "Light Source", "ROI1", "ROI2", "ROI3",
+                                 "ROI4", "ROI5", "ROI6", "ROI7", "ROI8", "ROI9", "Mean", "Std", "Min", "Max", "Min/Max", "Uniformity"]
+                else:
+                    ffc_title = []
                 ffc_ws.append(ffc_title)
 
                 fourcolor_wb = Workbook()
@@ -432,11 +532,11 @@ def cal_uniformity(
                             f"ml_set_rx_syn error, msg: {ret.message}")
                     RX_str = mlcm.pyRXCombination_to_str(rx)
                     update_status(
-                        "INFO", f"Start measurement for rx: {RX_str}", status_callback)
+                        "INFO", f"Start measurement for: {mlcm.MLFilterEnum_to_str(nd)}_{RX_str}", status_callback)
                     # calibration config for measurement
                     cali_config = mlcm.pyCalibrationConfig(
                         input_path=cali_path,
-                        aperture=mono.ml_get_aperture(),
+                        aperture_list=[mono.ml_get_aperture()],
                         nd_filter_list=[nd],
                         color_filter_list=xyz_list,
                         rx=rx,
@@ -452,7 +552,7 @@ def cal_uniformity(
                     # save config
                     save_config = mlcm.pySaveDataConfig(
                         save_path=os.path.join(uniformity_path, "res"),
-                        save_raw=True,
+                        save_raw=False,
                         save_result=True,
                         save_calibration=False,
                         save_chroma=False
@@ -478,6 +578,13 @@ def cal_uniformity(
                         ffc_xlsx=ffc_xlsx,
                         fourcolor_xlsx=fourcolor_xlsx,
                         uniformity_path=uniformity_path,
+                        cal_ffc=cal_ffc,
+                        cal_ffc_p=cal_ffc_p,
+                        cal_fourcolor=cal_fourcolor,
+                        use_roi=use_roi,
+                        roi_cx=roi_cx,
+                        roi_cy=roi_cy,
+                        roi_radius=roi_radius,
                         status_callback=status_callback
                     )
         update_status("INFO", "cal_uniformity finished", status_callback)
@@ -587,6 +694,7 @@ if __name__ == '__main__':
 
         }
 
+        nine_uni = False
         # different roi list of binn while calculate uniformity
         roi_dict = {
             mlcm.Binning.ONE_BY_ONE: [
@@ -626,7 +734,9 @@ if __name__ == '__main__':
 
         is_capture_ffc = True
         is_calculate_synthetic = True
-        is_calculate_uniformity = True
+        is_calculate_ffc_uniformity = True
+        is_ffc_nine = False  # 是否计算九点均匀性
+        is_ffc_p = True  # 是否计算分位均匀性
 
         if is_capture_ffc:
             capture_ffc_images(
@@ -651,7 +761,7 @@ if __name__ == '__main__':
                 save_path=save_path
             )
 
-        if is_calculate_uniformity:
+        if is_calculate_ffc_uniformity:
             cal_uniformity(
                 colorimeter=ml_colorimeter,
                 half_size=half_size,
@@ -662,6 +772,9 @@ if __name__ == '__main__':
                 binn_list=binn_list,
                 exposure_map=exposure_map,
                 roi_dict=roi_dict,
+                cal_ffc=is_ffc_nine,
+                cal_ffc_p=is_ffc_p,
+                cal_fourcolor=False,
                 use_RX=use_RX,
                 rx_dict=rx_dict
             )
